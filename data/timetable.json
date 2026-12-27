@@ -1,0 +1,10 @@
+{
+  "teacher": "Ms. Lee",
+  "slots": [
+    { "start": "08:00", "end": "10:00", "status": "busy" },
+    { "start": "10:00", "end": "10:15", "status": "free" },
+    { "start": "10:15", "end": "11:30", "status": "busy" },
+    { "start": "11:30", "end": "12:00", "status": "free" },
+    { "start": "12:00", "end": "15:30", "status": "busy" }
+  ]
+}

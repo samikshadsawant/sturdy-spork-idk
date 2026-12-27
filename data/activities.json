@@ -1,0 +1,8 @@
+[
+  { "id": "slow-breathing", "name": "Slow breathing", "minutes": 3, "minStress": 1, "maxStress": 5 },
+  { "id": "shoulder-release", "name": "Shoulder release", "minutes": 5, "minStress": 1, "maxStress": 5 },
+  { "id": "grounding", "name": "Five-senses grounding", "minutes": 5, "minStress": 2, "maxStress": 5 },
+  { "id": "quiet-stretch", "name": "Quiet desk stretch", "minutes": 7, "minStress": 1, "maxStress": 4 },
+  { "id": "calm-count", "name": "Calming count", "minutes": 8, "minStress": 2, "maxStress": 5 },
+  { "id": "mindful-tea", "name": "Mindful tea break", "minutes": 10, "minStress": 1, "maxStress": 3 }
+]
