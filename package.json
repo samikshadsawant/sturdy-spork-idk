@@ -6,7 +6,11 @@
   "scripts": {
     "build": "tsc",
     "demo": "npm run build && node dist/demo.js",
-    "test": "npm run build && node --test dist/demo.test.js"
+    "test": "npm run build && node --test dist/demo.test.js",
+    "attack:impersonate": "npm run build && node dist/attacks/impersonate.js",
+    "attack:reviews": "npm run build && node dist/attacks/reviews.js",
+    "attack:badwork": "npm run build && node dist/attacks/badwork.js",
+    "attack:rejoin": "npm run build && node dist/attacks/rejoin.js"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

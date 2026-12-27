@@ -4,6 +4,12 @@ import { runFlow } from "./flow.js";
 import { AgentNetwork } from "./network.js";
 import { createAgentIdentity, InvalidReplyError, verifiedReplyPayload } from "./signing.js";
 import type { AgentInput, Timetable } from "./types.js";
+import {
+  runBadWorkAttack,
+  runFakeReviewsAttack,
+  runImpersonationAttack,
+  runRejoinAttack
+} from "./attacks/scenarios.js";
 
 const timetable: Timetable = {
   teacher: "Test Teacher",
@@ -132,4 +138,34 @@ test("a failing support agent drops below 20 and is blocked", async () => {
 
   assert.equal(network.scoreFor("careless-support-agent"), 10);
   assert.ok(messages.some((message) => message.includes("blocked (below 20)")));
+});
+
+test("impersonation is charged to the connected impostor, not real support", async () => {
+  const result = await runImpersonationAttack(() => {});
+
+  assert.equal(result.attackerScoreBefore - result.attackerScoreAfter, 20);
+  assert.equal(result.realSupportScoreAfter, result.realSupportScoreBefore + 5);
+  assert.equal(result.selectedAgentId, "support-agent");
+});
+
+test("fake 5-star reviews do not change the bad agent score", () => {
+  const result = runFakeReviewsAttack(() => {});
+
+  assert.equal(result.rejectedReviews, 3);
+  assert.equal(result.attackerScoreAfter, result.attackerScoreBefore);
+});
+
+test("bad work is penalised and a good agent is used", async () => {
+  const result = await runBadWorkAttack(() => {});
+
+  assert.equal(result.attackerScoreBefore - result.attackerScoreAfter, 20);
+  assert.equal(result.selectedAgentId, "support-agent");
+});
+
+test("rejoining under a new ID resets the blocked agent score", async () => {
+  const result = await runRejoinAttack(() => {});
+
+  assert.equal(result.oldScore, 10);
+  assert.equal(result.rejoinedScore, 30);
+  assert.equal(result.rejoinWorked, true);
 });

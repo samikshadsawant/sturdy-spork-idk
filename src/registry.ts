@@ -2,6 +2,15 @@ import { publicKey as checkInKey } from "./agents/check-in.js";
 import { publicKey as scheduleKey } from "./agents/schedule.js";
 import { publicKey as supportKey } from "./agents/support.js";
 import { publicKey as carelessSupportKey } from "./agents/careless-support.js";
+import type { AgentInput } from "./types.js";
+
+export interface AgentRegistryEntry {
+  id: string;
+  owner: string;
+  skill: string;
+  allowedFields: readonly (keyof AgentInput)[];
+  publicKey: string;
+}
 
 export const registry = [
   {
@@ -32,4 +41,4 @@ export const registry = [
     allowedFields: ["stress", "freeMinutes"],
     publicKey: supportKey
   }
-] as const;
+] as const satisfies readonly AgentRegistryEntry[];

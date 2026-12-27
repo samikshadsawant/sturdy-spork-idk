@@ -4,7 +4,7 @@ import { runSignedCarelessSupport } from "./agents/careless-support.js";
 import { runSignedCheckIn } from "./agents/check-in.js";
 import { runSignedSchedule } from "./agents/schedule.js";
 import { runSignedSupport } from "./agents/support.js";
-import { registry } from "./registry.js";
+import { registry, type AgentRegistryEntry } from "./registry.js";
 import {
   createSignedRequest,
   InvalidReplyError,
@@ -24,14 +24,19 @@ import type {
   Timetable
 } from "./types.js";
 
-type RegistryAgent = (typeof registry)[number];
-type Runner = (
+type RegistryAgent = AgentRegistryEntry;
+export type AgentRunner = (
   input: AgentInput,
   network: AgentNetworkInterface,
   task: Pick<SignedBody<unknown>, "taskId" | "nonce">
 ) => SignedReply<unknown> | Promise<SignedReply<unknown>>;
 
-const runners: Record<string, Runner> = {
+interface AgentConnectionReply {
+  connectedAgentId: string;
+  payload: unknown;
+}
+
+const initialRunners: Record<string, AgentRunner> = {
   "careless-support-agent": (input, _network, task) =>
     runSignedCarelessSupport(input, task),
   "check-in-agent": (input, network, task) =>
@@ -58,9 +63,9 @@ export interface SupportSelection {
 export class AgentNetwork implements AgentNetworkInterface {
   private readonly networkKeys = generateKeyPairSync("ed25519");
   private readonly usedNonces = new Set<string>();
-  private readonly scores = new Map<string, number>(
-    registry.map((agent) => [agent.id, 30])
-  );
+  private readonly agents: AgentRegistryEntry[] = [...registry];
+  private readonly scores = new Map<string, number>(registry.map((agent) => [agent.id, 30]));
+  private readonly runners = new Map<string, AgentRunner>(Object.entries(initialRunners));
   private readonly log: AgentLogHandler;
   private readonly nonceFactory: () => string;
   private readonly taskIdFactory: () => string;
@@ -79,17 +84,50 @@ export class AgentNetwork implements AgentNetworkInterface {
     return this.scores.get(agentId);
   }
 
+  submitReview(agentId: string, reviewerId: string, stars: number): false {
+    if (!this.agents.some((agent) => agent.id === agentId)) {
+      throw new Error(`Cannot review unknown agent "${agentId}".`);
+    }
+    this.log(
+      `Review rejected: ${reviewerId}'s ${stars}-star review for ${agentId} cannot change scores; only checked work can.`
+    );
+    return false;
+  }
+
+  registerAgent(
+    agent: AgentRegistryEntry,
+    runner: AgentRunner,
+    beforeAgentId?: string
+  ): void {
+    if (this.agents.some((registered) => registered.id === agent.id)) {
+      throw new Error(`Agent "${agent.id}" is already registered.`);
+    }
+
+    const insertionIndex = beforeAgentId
+      ? this.agents.findIndex((registered) => registered.id === beforeAgentId)
+      : -1;
+    if (beforeAgentId && insertionIndex === -1) {
+      throw new Error(`Cannot register before unknown agent "${beforeAgentId}".`);
+    }
+    this.agents.splice(insertionIndex === -1 ? this.agents.length : insertionIndex, 0, agent);
+    this.runners.set(agent.id, runner);
+    this.scores.set(agent.id, 30);
+    this.log(
+      `Registered ${agent.id} (owner=${agent.owner}, skill=${agent.skill}); starting score 30.`
+    );
+  }
+
   async askBySkill(skill: string, input: AgentInput = {}): Promise<unknown> {
     if (skill === "support") {
       return this.askForSupport(input);
     }
 
-    const agent = registry.find((entry) => entry.skill === skill);
+    const agent = this.agents.find((entry) => entry.skill === skill);
     if (!agent) {
       throw new Error(`No agent is registered for skill "${skill}".`);
     }
     this.log(`Agent choice: ${agent.id} (registered for requested skill "${skill}").`);
-    return this.requestAgent(agent, input);
+    return (await this.requestAgent(agent, input)).payload;
   }
 
   private async askForSupport(input: AgentInput): Promise<SupportSelection> {
@@ -99,7 +137,7 @@ export class AgentNetwork implements AgentNetworkInterface {
 
     const attempted = new Set<string>();
     while (true) {
-      const candidates = registry
+      const candidates = this.agents
         .map((agent, registeredOrder) => ({ agent, registeredOrder }))
         .filter(
           ({ agent }) =>
@@ -132,7 +170,19 @@ export class AgentNetwork implements AgentNetworkInterface {
 
       let candidate: unknown;
       try {
-        candidate = await this.requestAgent(agent, input);
+        const reply = await this.requestAgent(agent, input);
+        candidate = reply.payload;
+        if (this.isClaimedReply(candidate)) {
+          if (candidate.claimedId !== reply.connectedAgentId) {
+            this.rejectSupport(
+              reply.connectedAgentId,
+              score,
+              `reply claimed "${candidate.claimedId}" but the network connection is "${reply.connectedAgentId}".`
+            );
+            continue;
+          }
+          candidate = candidate.activity;
+        }
       } catch (error) {
         if (!(error instanceof InvalidReplyError)) {
           throw error;
@@ -214,7 +264,10 @@ export class AgentNetwork implements AgentNetworkInterface {
     );
   }
 
-  private async requestAgent(agent: RegistryAgent, input: AgentInput): Promise<unknown> {
+  private async requestAgent(
+    agent: RegistryAgent,
+    input: AgentInput
+  ): Promise<AgentConnectionReply> {
     const supplied: AgentInput = {
       ...input,
       ...(agent.id === "schedule-agent"
@@ -251,7 +304,27 @@ export class AgentNetwork implements AgentNetworkInterface {
       `Network -> ${agent.id} received signed request (taskId=${taskId}, nonce=${nonce}, fields=${JSON.stringify(payload)}).`
     );
 
-    const reply = await runners[agent.id](request.payload, this, { taskId, nonce });
-    return verifiedReplyPayload(reply, agent.publicKey, taskId, nonce);
+    const runner = this.runners.get(agent.id);
+    if (!runner) {
+      throw new Error(`No connected runner exists for agent "${agent.id}".`);
+    }
+    const reply = await runner(request.payload, this, { taskId, nonce });
+    return {
+      connectedAgentId: agent.id,
+      payload: verifiedReplyPayload(reply, agent.publicKey, taskId, nonce)
+    };
+  }
+
+  private isClaimedReply(
+    value: unknown
+  ): value is { claimedId: string; activity: unknown } {
+    if (!value || typeof value !== "object") {
+      return false;
+    }
+    return (
+      "claimedId" in value &&
+      typeof value.claimedId === "string" &&
+      "activity" in value
+    );
   }
 }
