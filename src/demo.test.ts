@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runFlow } from "./flow.js";
+import { AgentNetwork } from "./network.js";
+import { createAgentIdentity, InvalidReplyError, verifiedReplyPayload } from "./signing.js";
 import type { AgentInput, Timetable } from "./types.js";
 
 const timetable: Timetable = {
@@ -55,4 +57,79 @@ test("danger note stops before any agent receives data", async () => {
 
   assert.equal(result.stopped, true);
   assert.deepEqual(received, []);
+});
+
+test("bad reply signatures are rejected", () => {
+  const identity = createAgentIdentity();
+  const reply = identity.signReply({
+    taskId: "task-1",
+    nonce: "nonce-1",
+    payload: "safe reply"
+  });
+
+  assert.throws(
+    () =>
+      verifiedReplyPayload(
+        { ...reply, payload: "changed reply" },
+        identity.publicKey,
+        "task-1",
+        "nonce-1"
+      ),
+    InvalidReplyError
+  );
+});
+
+test("reply for another task is rejected", () => {
+  const identity = createAgentIdentity();
+  const reply = identity.signReply({
+    taskId: "other-task",
+    nonce: "nonce-1",
+    payload: "reply"
+  });
+
+  assert.throws(
+    () => verifiedReplyPayload(reply, identity.publicKey, "task-1", "nonce-1"),
+    /taskId/
+  );
+});
+
+test("network rejects a reused nonce", async () => {
+  const network = new AgentNetwork(timetable, "10:00", {
+    nonceFactory: () => "one-time-nonce",
+    log: () => {}
+  });
+
+  await network.askBySkill("schedule");
+  await assert.rejects(
+    network.askBySkill("schedule"),
+    /has already been used/
+  );
+});
+
+test("invalid support is rejected and the next agent is tried", async () => {
+  const messages: string[] = [];
+  const network = new AgentNetwork(timetable, "10:00", {
+    log: (message) => messages.push(message)
+  });
+
+  const selection = await network.askBySkill("support", {
+    stress: 4,
+    freeMinutes: 5
+  }) as { agentId: string; activity: { minutes: number } };
+
+  assert.equal(selection.agentId, "support-agent");
+  assert.ok(selection.activity.minutes <= 5);
+  assert.ok(messages.some((message) => message.includes("careless-support-agent rejected")));
+});
+
+test("a failing support agent drops below 20 and is blocked", async () => {
+  const messages: string[] = [];
+  const network = new AgentNetwork(timetable, "10:00", {
+    log: (message) => messages.push(message)
+  });
+
+  await network.askBySkill("support", { stress: 4, freeMinutes: 5 });
+
+  assert.equal(network.scoreFor("careless-support-agent"), 10);
+  assert.ok(messages.some((message) => message.includes("blocked (below 20)")));
 });

@@ -1,4 +1,12 @@
 import type { AgentInput, FreeSlot } from "../types.js";
+import {
+  createAgentIdentity,
+  type SignedBody,
+  type SignedReply
+} from "../signing.js";
+
+const identity = createAgentIdentity();
+export const publicKey = identity.publicKey;
 
 function toMinutes(time: string): number {
   const [hours, minutes] = time.split(":").map(Number);
@@ -29,4 +37,11 @@ export function runSchedule(input: AgentInput): FreeSlot {
     end: slot.end,
     minutes: end - start
   };
+}
+
+export function runSignedSchedule(
+  input: AgentInput,
+  task: Pick<SignedBody<unknown>, "taskId" | "nonce">
+): SignedReply<unknown> {
+  return identity.signReply({ ...task, payload: runSchedule(input) });
 }
