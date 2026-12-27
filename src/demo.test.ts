@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runFlow } from "./flow.js";
+import { AgentNetwork } from "./network.js";
+import { createAgentIdentity, InvalidReplyError, verifiedReplyPayload } from "./signing.js";
+import {
+  runBadWorkAttack,
+  runFakeReviewsAttack,
+  runImpersonationAttack,
+  runRejoinAttack
+} from "./attacks/scenarios.js";
+import { makePrivacyReceipt, runWebFlow, WebStopError } from "./web-flow.js";
 import type { AgentInput, Timetable } from "./types.js";
 
 const timetable: Timetable = {
@@ -55,4 +64,156 @@ test("danger note stops before any agent receives data", async () => {
 
   assert.equal(result.stopped, true);
   assert.deepEqual(received, []);
+});
+
+test("bad reply signatures are rejected", () => {
+  const identity = createAgentIdentity();
+  const reply = identity.signReply({
+    taskId: "task-1",
+    nonce: "nonce-1",
+    payload: "safe reply"
+  });
+
+  assert.throws(
+    () =>
+      verifiedReplyPayload(
+        { ...reply, payload: "changed reply" },
+        identity.publicKey,
+        "task-1",
+        "nonce-1"
+      ),
+    InvalidReplyError
+  );
+});
+
+test("reply for another task is rejected", () => {
+  const identity = createAgentIdentity();
+  const reply = identity.signReply({
+    taskId: "other-task",
+    nonce: "nonce-1",
+    payload: "reply"
+  });
+
+  assert.throws(
+    () => verifiedReplyPayload(reply, identity.publicKey, "task-1", "nonce-1"),
+    /taskId/
+  );
+});
+
+test("network rejects a reused nonce", async () => {
+  const network = new AgentNetwork(timetable, "10:00", {
+    nonceFactory: () => "one-time-nonce",
+    log: () => {}
+  });
+
+  await network.askBySkill("schedule");
+  await assert.rejects(network.askBySkill("schedule"), /has already been used/);
+});
+
+test("invalid support is rejected and the next agent is tried", async () => {
+  const messages: string[] = [];
+  const network = new AgentNetwork(timetable, "10:00", {
+    log: (message) => messages.push(message)
+  });
+
+  const selection = await network.askBySkill("support", {
+    stress: 4,
+    freeMinutes: 5
+  }) as { agentId: string; activity: { minutes: number } };
+
+  assert.equal(selection.agentId, "support-agent");
+  assert.ok(selection.activity.minutes <= 5);
+  assert.ok(messages.some((message) => message.includes("careless-support-agent rejected")));
+});
+
+test("a failing support agent drops below 20 and is blocked", async () => {
+  const messages: string[] = [];
+  const network = new AgentNetwork(timetable, "10:00", {
+    log: (message) => messages.push(message)
+  });
+
+  await network.askBySkill("support", { stress: 4, freeMinutes: 5 });
+
+  assert.equal(network.scoreFor("careless-support-agent"), 10);
+  assert.ok(messages.some((message) => message.includes("blocked (below 20)")));
+});
+
+test("impersonation is charged to the connected impostor, not real support", async () => {
+  const result = await runImpersonationAttack(() => {});
+
+  assert.equal(result.attackerScoreBefore - result.attackerScoreAfter, 20);
+  assert.equal(result.realSupportScoreAfter, result.realSupportScoreBefore + 5);
+  assert.equal(result.selectedAgentId, "support-agent");
+});
+
+test("fake 5-star reviews do not change the bad agent score", () => {
+  const result = runFakeReviewsAttack(() => {});
+
+  assert.equal(result.rejectedReviews, 3);
+  assert.equal(result.attackerScoreAfter, result.attackerScoreBefore);
+});
+
+test("bad work is penalised and a good agent is used", async () => {
+  const result = await runBadWorkAttack(() => {});
+
+  assert.equal(result.attackerScoreBefore - result.attackerScoreAfter, 20);
+  assert.equal(result.selectedAgentId, "support-agent");
+});
+
+test("same-owner rejoin inherits the blocked score", async () => {
+  const result = await runRejoinAttack(() => {});
+
+  assert.equal(result.blockedScore, 10);
+  assert.equal(result.sameOwnerScore, 10);
+});
+
+test("new-owner rejoin gets a fresh score and is tried", async () => {
+  const result = await runRejoinAttack(() => {});
+
+  assert.equal(result.newOwnerScoreBeforeWork, 30);
+  assert.equal(result.newOwnerWasRun, true);
+});
+
+test("web flow checks stop flags before sending the next agent request", async () => {
+  let stopped = false;
+  const received: string[] = [];
+  await assert.rejects(
+    runWebFlow({
+      stress: 4,
+      note: "Private note for the test",
+      currentTime: "10:00",
+      timetable,
+      isStopped: (agentId) => agentId === "all" && stopped,
+      log: () => {},
+      onReceive: (agentId) => received.push(agentId),
+      onNetwork: () => {},
+      delay: async () => {
+        stopped = true;
+      }
+    }),
+    WebStopError
+  );
+
+  assert.deepEqual(received, ["check-in-agent"]);
+});
+
+test("web logs never include the note and receipt uses sent field names", async () => {
+  const note = "PRIVATE_NOTE_SHOULD_NEVER_BE_LOGGED";
+  const logs: string[] = [];
+  const receipts: ReturnType<typeof makePrivacyReceipt>[] = [];
+  await runWebFlow({
+    stress: 4,
+    note,
+    currentTime: "10:00",
+    timetable,
+    isStopped: () => false,
+    log: (line) => logs.push(line),
+    onReceive: (agentId, input) => receipts.push(makePrivacyReceipt(agentId, input)),
+    onNetwork: () => {},
+    delay: async () => {}
+  });
+
+  assert.ok(logs.every((line) => !line.includes(note)));
+  assert.deepEqual(receipts[0].seen, ["stress", "note"]);
+  assert.ok(receipts[1].notSeen.includes("note"));
 });

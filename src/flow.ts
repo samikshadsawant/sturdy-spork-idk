@@ -1,5 +1,6 @@
 import type { Activity, AgentReceiveHandler, CheckInResult, Timetable } from "./types.js";
-import { AgentNetwork } from "./network.js";
+import { AgentNetwork, type SupportSelection } from "./network.js";
+import { registry } from "./registry.js";
 
 const dangerPhrases = [
   "suicide",
@@ -39,7 +40,16 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
   }
 
   log("Step 2: asking the check-in agent to find a free slot.");
-  const network = new AgentNetwork(options.timetable, options.currentTime, options.onReceive);
+  log("Agent registry (all agents start at score 30):");
+  for (const agent of registry) {
+    log(
+      `- ${agent.id}: owner=${agent.owner}, skill=${agent.skill}, allowedFields=${agent.allowedFields.join(", ")}`
+    );
+  }
+  const network = new AgentNetwork(options.timetable, options.currentTime, {
+    onReceive: options.onReceive,
+    log
+  });
   const checkIn = (await network.askBySkill("check-in", {
     stress: options.stress,
     note: options.note
@@ -47,10 +57,11 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
   log(`Step 3: next free slot is ${checkIn.freeSlot.start}-${checkIn.freeSlot.end} (${checkIn.freeSlot.minutes} minutes).`);
 
   log("Step 4: asking the support agent for a fitting activity.");
-  const activity = (await network.askBySkill("support", {
+  const selection = (await network.askBySkill("support", {
     stress: options.stress,
     freeMinutes: checkIn.freeSlot.minutes
-  })) as Activity;
+  })) as SupportSelection;
+  const activity: Activity = selection.activity;
   log(`Suggested activity: ${activity.name} (${activity.minutes} minutes).`);
   return { stopped: false, freeSlot: checkIn.freeSlot, activity };
 }

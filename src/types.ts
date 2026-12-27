@@ -39,6 +39,7 @@ export interface AgentNetwork {
 }
 
 export type AgentReceiveHandler = (agentId: string, input: AgentInput) => void;
+export type AgentLogHandler = (message: string) => void;
 
 export interface CheckInResult {
   freeSlot: FreeSlot;

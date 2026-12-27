@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Teacher activity helper</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Local demo · made-up data</p>
+        <h1>A small pause for a hard day</h1>
+        <p>Find a short calming activity for the next free time in the sample timetable.</p>
+      </header>
+
+      <section class="panel" aria-labelledby="request-title">
+        <h2 id="request-title">Ask for help</h2>
+        <form id="request-form">
+          <label for="stress">Stress level (1–5)</label>
+          <select id="stress" name="stress" required>
+            <option value="1">1 · Low</option>
+            <option value="2">2</option>
+            <option value="3" selected>3</option>
+            <option value="4">4</option>
+            <option value="5">5 · High</option>
+          </select>
+
+          <label for="note">Optional note</label>
+          <textarea id="note" name="note" rows="3" maxlength="1000"
+            placeholder="Your note is sent only to the check-in agent and is never added to logs."></textarea>
+          <button type="submit" class="primary">Ask for help</button>
+        </form>
+        <p id="message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="agents-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="agents-title">Agent profiles</h2>
+            <p>Stop an agent before its next step, or stop the whole request.</p>
+          </div>
+          <div class="controls">
+            <button id="stop-all" type="button" class="warning">Stop all</button>
+            <button id="resume" type="button">Resume</button>
+          </div>
+        </div>
+        <div id="agents" class="agents"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="log-title">
+        <h2 id="log-title">Live log</h2>
+        <ol id="logs" class="logs" aria-live="polite"></ol>
+      </section>
+
+      <section class="panel" aria-labelledby="receipt-title">
+        <h2 id="receipt-title">Privacy receipt</h2>
+        <p>Lists fields actually sent by the network, not their values.</p>
+        <ul id="receipt" class="receipt"></ul>
+      </section>
+
+      <section class="delete-row">
+        <p>Delete the current request, log, and privacy receipt from this page.</p>
+        <button id="delete-data" type="button" class="warning">Delete my data</button>
+      </section>
+    </main>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
