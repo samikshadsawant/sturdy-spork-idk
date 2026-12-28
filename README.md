@@ -1,3 +1,4 @@
+**[See all features and diagrams](FEATURES.md)**
 # Teacher activity helper
 
 A small local demo that suggests an approved calming activity for a teacher's

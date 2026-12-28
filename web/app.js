@@ -118,7 +118,15 @@ function renderAgents(agents) {
       : agent.score < 30
         ? "Needs care"
         : "Healthy score";
-    addText(card, "span", `Score ${agent.score} · ${scoreLabel}`, `score-badge ${scoreClass}`);
+    const scorePanel = addText(card, "div", "", `score-badge ${scoreClass}`);
+    addText(scorePanel, "span", `Score ${agent.score}`, "score-value");
+    addText(scorePanel, "span", scoreLabel, "score-label");
+    const scoreBar = document.createElement("progress");
+    scoreBar.className = "score-bar";
+    scoreBar.max = 100;
+    scoreBar.value = Math.max(0, Math.min(100, agent.score));
+    scoreBar.setAttribute("aria-label", `Score ${agent.score} out of 100`);
+    scorePanel.append(scoreBar);
     const statusText = agent.status === "blocked"
       ? "Blocked"
       : agent.status === "stopped"
@@ -229,16 +237,23 @@ async function refresh() {
     if (experienceOpen) return;
     renderAgents(state.agents);
     renderLogs(state.logs);
-    renderList(
-      receiptElement,
-      state.receipt,
-      (entry) => {
-        const refused = entry.refused?.length
-          ? `; requested but refused ${entry.refused.join(", ")}`
-          : "";
-        return `${entry.agentId}: saw ${entry.seen.join(", ") || "no fields"}; did not see ${entry.notSeen.join(", ") || "no other fields"}${refused}`;
+    receiptElement.replaceChildren();
+    for (const entry of state.receipt) {
+      const row = document.createElement("li");
+      addText(row, "strong", entry.agentId, "receipt-agent");
+      const saw = document.createElement("p");
+      addText(saw, "strong", "Saw");
+      saw.append(document.createTextNode(` ${entry.seen.join(", ") || "no fields"}`));
+      row.append(saw);
+      const didNotSee = document.createElement("p");
+      addText(didNotSee, "strong", "Did not see");
+      didNotSee.append(document.createTextNode(` ${entry.notSeen.join(", ") || "no other fields"}`));
+      row.append(didNotSee);
+      if (entry.refused?.length) {
+        addText(row, "p", `Requested but refused: ${entry.refused.join(", ")}`, "receipt-refused");
       }
-    );
+      receiptElement.append(row);
+    }
     currentRunStatus = state.status;
     activeStep.textContent = state.status === "running" && state.activeStep
       ? `Active step: ${state.activeStep}.`
