@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "start": "node dist/web-server.js",
     "demo": "npm run build && node dist/demo.js",
     "test": "npm run build && node --test dist/demo.test.js",
     "web": "npm run build && node dist/web-server.js",
@@ -14,7 +15,7 @@
     "attack:rejoin": "npm run build && node dist/attacks/rejoin.js",
     "attack:snoop": "npm run build && node dist/attacks/snoop.js"
   },
-  "devDependencies": {
+  "devDependencies": { 
     "@types/node": "^24.0.0",
     "typescript": "^5.8.0"
   }
