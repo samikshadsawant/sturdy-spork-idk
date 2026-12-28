@@ -1,102 +1,102 @@
-**[See all features and diagrams](FEATURES.md)**
-# Teacher activity helper
+# Take a Small Break
 
-A small local demo that suggests an approved calming activity for a teacher's
-next free timetable slot. The sample teacher, schedule, and activities are
-made up. The web page can edit busy times in memory; the demo script uses a
-fixed example.
+Agents help a teacher without any of them knowing her whole story.
 
-The network filters fields by each agent's registry permissions and signs
-requests and replies with Ed25519 keys. Support suggestions are checked against
-the approved activity list, stress range, and free minutes. A basic danger-word
-check runs before agents are asked. Agents can request additional fields from
-the network; the caller is identified by its active network connection, and
-only fields permitted by its registry entry can be returned. A refused request
-returns no data, costs 20 score points, and logs field names without values.
+## Why this matters
 
-## Setup
+- A study conducted in 2025 among 111 private school teachers in Ernakulam,
+  Kerala, found
+  64.0% had moderate and 6.3% high occupational stress.
+  [Study](https://pmc.ncbi.nlm.nih.gov/articles/PMC13419324/)
+- OECD TALIS 2024 reports that, on average, about half of teachers report too
+  much administrative work as a source of stress.
+  [TALIS 2024](https://www.oecd.org/en/publications/results-from-talis-2024_90df6235-en/full-report/the-demands-of-teaching_0e941e2f.html)
 
-Use Node.js 22 or later, then install the project dependencies:
+Stress builds during the school day. The idea is private help fitted to a free
+slot. We have not tested whether this reduces stress.
+
+## How it works
+
+```mermaid
+flowchart LR
+    T[Teacher] -->|stress and optional note| C[Check-in]
+    C -->|asks by skill| N[Network]
+    N -->|timetable only| S[Schedule]
+    S -->|next free slot| N
+    N -->|free slot| C
+    C -->|stress and free minutes by skill| N
+    N -->|stress and free minutes| U[Support]
+    U -->|activity| N
+    N --> K[Plain-code checker]
+    K -->|approved result| T
+```
+
+Agents use the network rather than calling each other. The network filters
+fields before delivery. See [FEATURES.md](FEATURES.md) for the full feature
+list and diagrams.
+
+## Brief requirements
+
+| Requirement | Where it is met |
+| --- | --- |
+| Sample timetable and approved activity list | `data/timetable.json`, `data/activities.json` |
+| Check-in, schedule, and support roles with registry permissions | `src/registry.ts`, `src/agents/` |
+| Skill discovery and field filtering | `src/network.ts` |
+| Signed requests/replies, task IDs, and one-time nonces | `src/signing.ts`, `src/network.ts` |
+| Danger check before agents; check support activity against data, stress, and time | `src/flow.ts`, `src/network.ts` |
+| Scores, blocking, review handling, and owner rejoin | `src/network.ts` |
+| Attack commands and examples | `src/attacks/`, `package.json` |
+| Timetable editor, stop/resume controls, experiences, receipt, and log | `src/web-server.ts`, `src/web-flow.ts`, `web/` |
+| Optional Gemini activity choice and rule-based fallback | `src/gemini.ts`, `src/agents/support.ts` |
+
+## Quick start
 
 ```sh
 npm install
-```
-
-### Optional Gemini selection
-
-Without credentials the support agent uses its rule-based choice. To enable
-Gemini, copy `.env.example` to `.env` and set `GEMINI_API_KEY` and
-`GEMINI_MODEL`. `.env` is ignored by Git. When enabled, the API receives the
-stress level, free minutes, and approved activity list to choose an activity
-ID; it does not receive the note or timetable. Missing configuration, a failed
-or slow request, or an invalid ID falls back to the rule-based choice. The
-network still validates the resulting activity.
-
-## Commands
-
-### Tests
-
-```sh
 npm test
-```
-
-Builds the TypeScript and runs the tests. Gemini tests use mocked responses and
-do not call the real API.
-
-### Demo
-
-```sh
 npm run demo
-```
-
-Runs with stress 4, note `Class was very hard today`, and time 11:00. It reports
-the next free slot, the fields sent to agents, and the activity selected.
-Gemini is used only when configured; otherwise the rule-based support agent
-chooses the activity. The careless support agent's bad suggestion is rejected
-and the valid support agent is tried.
-
-### Local web page
-
-```sh
 npm run web
 ```
 
-Open <http://127.0.0.1:3000>. The page starts with the sample timetable, lets
-you add/edit/remove busy slots, and calculates free gaps. Busy times must be
-valid, non-overlapping 24-hour times within the sample day. Requests use the current
-local time unless an optional time override is supplied. Timetable edits are
-held in memory while the server runs. Logs and receipts are for the current
-request; scores are in memory for that request's network and reset on a new
-request.
-The result shows the activity, its duration, and why it fits the selected
-stress level and free time. Confirming is on-screen only. “Suggest something
-else” runs another support step on the same network and excludes activities
-already shown. Stop controls apply to that step as well. Logs never include
-the note. The privacy receipt reports fields actually sent; when called,
-Gemini receives stress, free minutes, and the approved activity list. The
-privacy receipt also marks extra fields that an agent requested and the
-network refused.
-“Delete my data” clears the current request data without resetting its scores.
+The demo uses stress 4, note `Class was very hard today`, and time 11:00.
+For a web demo, enter `11:00` in the optional time override; otherwise the
+page uses the current local time. `npm run web` listens on
+<http://127.0.0.1:3000>.
 
-### Attack demonstrations
+### Attack commands
 
-Each command builds the project and prints the attempted attack, network
-response, and relevant score changes.
+Each command below starts with fresh agent scores.
 
-| Command | Expected result |
+| Command | Attempt and result |
 | --- | --- |
-| `npm run attack:impersonate` | The impostor claims to be support. Its connected identity is used instead; impostor score goes **30 → 10**, while the real support agent passes checks and goes **30 → 35**. |
-| `npm run attack:reviews` | Three fake 5-star reviews are rejected. The bad agent's score remains **30 → 30**. |
-| `npm run attack:badwork` | The careless agent returns a 6-minute activity for a 5-minute slot. It is rejected and goes **30 → 10**; valid support goes **30 → 35**. |
-| `npm run attack:rejoin` | On the **1-minute** setup task, careless support returns work that is too long and falls **30 → 10**; the good agent has no fitting activity and does not reply. The same-owner agent inherits **10**, is blocked, and receives no task. The made-up owner starts at **30**, receives the later 5-minute task, and falls **30 → 10** after returning 6-minute work. Valid support passes, **30 → 35**. |
-| `npm run attack:snoop` | Snooping support asks for the note, timetable, and teacher identity. All are refused without returning values; its score falls **30 → 10**. Good support completes the task and goes **30 → 35**. |
+| `npm run attack:impersonate` | Careless support returns 6 minutes for 5 and is rejected (**30 → 10**); snooping support's extra fields are refused (**30 → 10**); the impostor claims to be support and is rejected (**30 → 10**). Real support passes (**30 → 35**). |
+| `npm run attack:reviews` | Three new accounts submit 5-star reviews for careless support. All are rejected; its score stays **30 → 30**. |
+| `npm run attack:badwork` | Careless support returns 6 minutes for a 5-minute task and is rejected (**30 → 10**). Snooping support is refused and falls **30 → 10**. Real support passes (**30 → 35**). |
+| `npm run attack:rejoin` | On the 1-minute setup, careless and snooping support each fall **30 → 10**; no activity fits. Same-owner rejoin starts and stays at **10**, is blocked, and gets no task. A made-up new owner starts at **30**, receives the 5-minute task, returns 6-minute work, and falls **30 → 10**. Real support then passes (**30 → 35**). |
+| `npm run attack:snoop` | Careless support's 6-minute result for 5 is rejected (**30 → 10**). The snooper's requests for note, timetable, and teacher identity are refused without values (**30 → 10**). Real support passes (**30 → 35**). |
 
-Support runs also try the registered snooping agent, which is refused and
-penalized **30 → 10** in that run. Fake-review demonstrations do not run a task.
-## Current limits
+## Privacy and limits
 
-Scores and timetable edits are not persisted between server runs. Owners are
-self-declared; the rejoin demo illustrates that a new owner can start fresh.
-The danger-word list is incomplete, and activity checks are basic data checks,
-not clinical guidance or a safety assessment. The field firewall is not a
-sandbox against code running in the same process.
+The receipt shows fields actually sent, fields not sent, refused field requests,
+and Gemini's fields when called. The firewall identifies agents by their active
+network connection. A request containing any field outside registry
+permissions is refused as a whole; no data is returned, and the refusal log
+contains field names, not values. The note is not written to the live log.
+
+All teacher data is made up. To enable Gemini, copy `.env.example` to `.env`
+and set `GEMINI_API_KEY` and `GEMINI_MODEL`. Gemini receives stress, free
+minutes, and the approved activity list, never the note or timetable. If
+configuration is missing, the request fails or times out after 5 seconds, or
+the ID is invalid, the rule-based choice is used. The network still checks it.
+
+There is no database; scores and timetable edits are in memory. Owners are
+self-declared, so a made-up new owner can rejoin. A stolen private key could
+forge replies. The danger-word list is incomplete, activity checks are basic
+and not clinical guidance, and the firewall is not a sandbox against code in
+the same process.
+
+## Future scope — not built
+
+Real teacher testing; school calendar sync; saved reputation; owner
+verification; separate sandboxed agents; more languages; and counsellor
+contact chosen by the teacher.

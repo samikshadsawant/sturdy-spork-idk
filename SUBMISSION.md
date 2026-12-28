@@ -1,56 +1,53 @@
-# Submission
+# Project submission
 
-**Design.** The network filters agent inputs by registry permissions and signs
-requests and replies. Each agent starts at 30; checked work earns 5, invalid
-work loses 20, and scores below 20 are blocked. Extra-field requests are
-checked against the connected agent's registry permissions; refused requests
-return no data and incur a 20-point penalty. Fake reviews do not affect scores.
-Re-registering an owner inherits that owner's lowest score. This makes score
-boosting by reviews ineffective, but is not tamper-proof: owner names are
-self-declared and scores are in memory.
+## Design and score checks
 
-**Attack results.** Impersonation: an impostor signs while claiming to be
-support; the network charges the connected impostor, **30 → 10**, not real
-support, which passes and goes **30 → 35**. Fake reviews: three 5-star reviews
-are rejected, leaving the bad agent at **30 → 30**. Bad work: the careless
-agent's 6-minute suggestion for a 5-minute slot is rejected, **30 → 10**;
-valid support is tried and goes **30 → 35**. In the rejoin command, the
-careless agent returns overlong work for the 1-minute setup and falls **30 →
-10**. The good agent has no fitting activity and does not reply. The same
-owner inherits **10**, is blocked, and receives no task. A made-up owner
-starts at **30**, receives the later 5-minute task, and falls to **10**;
-valid support passes, **30 → 35**.
-Snoop: the agent requests the note, timetable, and teacher identity; all are
-refused without values, **30 → 10**, then valid support passes, **30 → 35**.
+Check-in receives stress and an optional note after a plain-code danger check.
+Agents request other skills through the network, which filters fields by
+registry permissions. Ed25519-signed requests and replies carry task IDs and
+one-time nonces. Schedule receives the timetable; support receives stress and
+free minutes. Plain code checks support replies against the approved activity
+list, stress range, and free time.
 
-**Web and privacy.** The teacher can confirm a suggestion on screen or request
-another from the same network; already-shown activities are excluded.
-Confirmation sends nothing to an agent. The privacy receipt reflects fields
-actually sent and, if Gemini is called, records stress, free minutes, and the
-approved activity list. It also shows refused extra-field requests. Logs do
-not include the note.
+Passing work adds 5 points; invalid work or forbidden field requests subtract
+20; scores below 20 are blocked. Fake reviews do not change scores. This makes
+review-based score boosting ineffective. Same-owner registrations inherit the
+lowest score for that owner, but owners are self-declared: a made-up new owner
+can rejoin with 30.
 
-**Limits and omissions.** Stolen agent private keys could permit forged
-replies. Owners are not authenticated. The danger-word list is incomplete;
-activity validation only checks listed values, duration, and stress range.
-The field firewall is not a sandbox against code in the same process.
-There is no database or persistent score/timetable storage, authentication,
-or real teacher data. These are deliberately out of scope for this local
-made-up-data prototype.
+## Attack results
 
-**Privacy receipt bonus.** The page shows fields actually sent and not sent
-for each agent, without showing field values. This idea came from AI-assisted
-planning around teachers' concern that they may feel watched. When enabled,
-the Google Gemini API receives stress, free minutes, and the approved activity
-list; it does not receive the note or timetable. The key is read from `.env`
-and is not logged.
+| Attack | What happened; relevant scores before → after |
+| --- | --- |
+| Impersonation | Careless work, snooping request, and impostor claim each cost **30 → 10**; real support passes **30 → 35**. |
+| Fake reviews | Three 5-star reviews are rejected; careless agent stays **30 → 30**. |
+| Bad work | Careless returns 6 minutes for 5 and falls **30 → 10**; snooping request is refused **30 → 10**; real support passes **30 → 35**. |
+| Rejoin | On the 1-minute setup, careless and snooping agents fall **30 → 10**; no activity fits. Same owner is **10 → 10**, blocked, and gets no task. Made-up owner starts **30**, receives a 5-minute task, returns 6-minute work, and falls to **10**. Real support passes **30 → 35**. |
+| Snooping | Careless returns 6 minutes for 5 and falls **30 → 10**; note, timetable, and teacher requests are refused and snooping agent falls **30 → 10**; real support passes **30 → 35**. |
 
-**AI log.** GitHub Copilot wrote the code and tests. Claude helped with
-planning, writing prompts, and reviewing Copilot's reports. What went wrong:
-TypeScript type errors, failed test runs, patches that did not apply, and
-`network.ts` appeared to revert to an older version, probably because the web
-branch was started from main without the security and attack branches. The
-code was rebuilt and retested. Rejected the AI-suggested duty-swap task to keep
-real-time teacher support; dropped the plan to reuse an existing support-ticket
-repo; closed the same-owner rejoin trick after its attack script showed it
-worked.
+## What we left out
+
+This prototype uses made-up data and has no database or saved reputation.
+Real teacher testing, school calendar sync, owner verification, separate
+sandboxed agents, more languages, and teacher-chosen counsellor contact are
+not built; these need more than this local demo. Owners remain self-declared,
+so a made-up owner can rejoin. A stolen private key could forge replies. The
+danger-word list is incomplete, activity checks are basic rather than
+clinical, and the firewall is not a same-process sandbox.
+
+## Our feature
+
+The privacy receipt and firewall show which fields agents saw or requested.
+The idea came from AI-assisted planning around the concern that teachers may
+fear being watched. If enabled, Gemini receives stress, free minutes, and the
+approved activity list, not the note or timetable.
+
+## AI log
+
+- **Used:** GitHub Copilot for code and tests; Claude for planning, prompts and
+  review; ChatGPT and Grok for research.
+- **Got wrong:** Type errors, failed patches, `network.ts` reverting to an
+  older version, and a new feature breaking the rejoin defence while tests
+  passed.
+- **Changed or rejected:** Rejected the duty-swap task to keep teacher support;
+  dropped reuse of an existing repo; fixed the rejoin defence.
