@@ -178,19 +178,17 @@ export class AgentNetwork implements AgentNetworkInterface {
     }
 
     const excluded = new Set(excludedActivityIds);
-    const remainingFit = activities.filter(
-      (activity) =>
-        !excluded.has(activity.id) &&
-        activity.minutes <= freeMinutes &&
-        stress >= activity.minStress &&
-        stress <= activity.maxStress
-    );
-    if (remainingFit.length === 0) {
-      throw new Error(
-        excludedActivityIds.length === 0
-          ? "No approved activity fits the available time and stress level."
-          : "No other approved activity fits the available time and stress level."
-      );
+    if (
+      excludedActivityIds.length > 0 &&
+      !activities.some(
+        (activity) =>
+          !excluded.has(activity.id) &&
+          activity.minutes <= freeMinutes &&
+          stress >= activity.minStress &&
+          stress <= activity.maxStress
+      )
+    ) {
+      throw new Error("No other approved activity fits the available time and stress level.");
     }
 
     const attempted = new Set<string>();

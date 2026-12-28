@@ -168,26 +168,12 @@ test("bad work is penalised and a good agent is used", async () => {
   assert.equal(result.selectedAgentId, "support-agent");
 });
 
-test("same-owner registration inherits the owner's lowest score", async () => {
-  const network = new AgentNetwork(timetable, "10:00", { log: () => {} });
-  await network.askBySkill("support", { stress: 4, freeMinutes: 5 });
-  assert.equal(network.scoreFor("careless-support-agent"), 10);
+test("rejoin scenario blocks same-owner agent at 10 without sending it a task", async () => {
+  const result = await runRejoinAttack(() => {});
 
-  const identity = createAgentIdentity();
-  network.registerAgent(
-    {
-      id: "careless-same-owner-test",
-      owner: "careless-demo-owner",
-      skill: "support",
-      allowedFields: ["stress", "freeMinutes"],
-      publicKey: identity.publicKey
-    },
-    (_input, _network, task) =>
-      identity.signReply({ ...task, payload: "unused" }),
-    "support-agent"
-  );
-
-  assert.equal(network.scoreFor("careless-same-owner-test"), 10);
+  assert.equal(result.blockedScore, 10);
+  assert.equal(result.sameOwnerScore, 10);
+  assert.equal(result.sameOwnerWasRun, false);
 });
 
 test("new-owner rejoin gets a fresh score and is tried", async () => {

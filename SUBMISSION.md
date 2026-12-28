@@ -12,12 +12,12 @@ support; the network charges the connected impostor, **30 → 10**, not real
 support, which passes and goes **30 → 35**. Fake reviews: three 5-star reviews
 are rejected, leaving the bad agent at **30 → 30**. Bad work: the careless
 agent's 6-minute suggestion for a 5-minute slot is rejected, **30 → 10**;
-valid support is tried and goes **30 → 35**. In the rejoin command, the setup
-has only 1 free minute, so it has no fitting activity and does not lower a
-score. Both rejoin agents start at **30**; the same-owner and made-up-owner
-agents each receive the later 5-minute task, return 6-minute work, and fall to
-**10**. Valid support then passes, **30 → 35**. A separate test verifies that
-a same-owner registration inherits an already-blocked owner's score.
+valid support is tried and goes **30 → 35**. In the rejoin command, the
+careless agent returns overlong work for the 1-minute setup and falls **30 →
+10**. The good agent has no fitting activity and does not reply. The same
+owner inherits **10**, is blocked, and receives no task. A made-up owner
+starts at **30**, receives the later 5-minute task, and falls to **10**;
+valid support passes, **30 → 35**.
 
 **Web and privacy.** The teacher can confirm a suggestion on screen or request
 another from the same network; already-shown activities are excluded.

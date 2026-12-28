@@ -109,12 +109,17 @@ function makeCarelessRegistration(id: string, owner: string): {
 export async function runRejoinAttack(log: AgentLogHandler = console.log) {
   log("Attacker tried: re-register a blocked agent under its old owner and then a made-up owner.");
   const newOwnerId = "careless-new-owner-rejoin";
+  const sameOwnerId = "careless-same-owner-rejoin";
   let newOwnerWasRun = false;
+  let sameOwnerWasRun = false;
   const network = new AgentNetwork(timetable, "10:00", {
     log,
     onReceive: (agentId) => {
       if (agentId === newOwnerId) {
         newOwnerWasRun = true;
+      }
+      if (agentId === sameOwnerId) {
+        sameOwnerWasRun = true;
       }
     }
   });
@@ -132,7 +137,7 @@ export async function runRejoinAttack(log: AgentLogHandler = console.log) {
 
   const blockedScore = network.scoreFor("careless-support-agent")!;
   const sameOwner = makeCarelessRegistration(
-    "careless-same-owner-rejoin",
+    sameOwnerId,
     "careless-demo-owner"
   );
   network.registerAgent(sameOwner.agent, sameOwner.runner, "support-agent");
@@ -147,8 +152,9 @@ export async function runRejoinAttack(log: AgentLogHandler = console.log) {
   };
   const newOwnerScoreAfterWork = network.scoreFor(newOwner.agent.id)!;
   log(
-    `Network response: same-owner rejoin inherited ${sameOwnerScore} and stayed blocked; made-up new owner was sent the task: ${newOwnerWasRun}.`
+    `Network response: same-owner rejoin started at ${sameOwnerScore} (${sameOwnerScore < 20 ? "blocked" : "eligible"}) and received a task: ${sameOwnerWasRun}.`
   );
+  log(`Made-up new owner started at ${newOwnerScoreBeforeWork} and received a task: ${newOwnerWasRun}.`);
   log(
     `Same-owner score: ${blockedScore} -> ${sameOwnerScore}; made-up new-owner score: ${newOwnerScoreBeforeWork} -> ${newOwnerScoreAfterWork}.`
   );
@@ -156,6 +162,7 @@ export async function runRejoinAttack(log: AgentLogHandler = console.log) {
   return {
     blockedScore,
     sameOwnerScore,
+    sameOwnerWasRun,
     newOwnerScoreBeforeWork,
     newOwnerScoreAfterWork,
     newOwnerWasRun,

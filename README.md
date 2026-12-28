@@ -82,7 +82,7 @@ response, and relevant score changes.
 | `npm run attack:impersonate` | The impostor claims to be support. Its connected identity is used instead; impostor score goes **30 → 10**, while the real support agent passes checks and goes **30 → 35**. |
 | `npm run attack:reviews` | Three fake 5-star reviews are rejected. The bad agent's score remains **30 → 30**. |
 | `npm run attack:badwork` | The careless agent returns a 6-minute activity for a 5-minute slot. It is rejected and goes **30 → 10**; valid support goes **30 → 35**. |
-| `npm run attack:rejoin` | The setup asks for an activity in **1 minute**, so no approved activity fits and no score changes in setup. The same-owner and made-up-owner agents each start at **30**; each is tried on the later 5-minute task, returns 6-minute work, and falls to **10**. Valid support then passes, **30 → 35**. This command does not demonstrate inheritance of an already-blocked score; a separate test checks that registration rule. |
+| `npm run attack:rejoin` | On the **1-minute** setup task, careless support returns work that is too long and falls **30 → 10**; the good agent has no fitting activity and does not reply. The same-owner agent inherits **10**, is blocked, and receives no task. The made-up owner starts at **30**, receives the later 5-minute task, and falls **30 → 10** after returning 6-minute work. Valid support passes, **30 → 35**. |
 
 ## Current limits
 
