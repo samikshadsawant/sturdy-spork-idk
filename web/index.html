@@ -66,9 +66,10 @@
           <p id="activity-time" class="activity-time"></p>
           <h4>Why this one?</h4>
           <p id="activity-why"></p>
+          <p id="activity-text-note" class="activity-text-note" hidden></p>
           <div class="activity-actions">
-            <button id="confirm-activity" type="button" class="primary" disabled>Yes, I'll try it</button>
-            <button id="suggest-another" type="button" class="secondary" disabled>Suggest something else</button>
+            <button id="start-experience" type="button" class="primary" hidden>Start this</button>
+            <button id="suggest-another" type="button" class="secondary" disabled>Try another</button>
           </div>
         </div>
         <p id="message" role="status" aria-live="polite">Your suggested activity and free time will appear here.</p>
@@ -128,6 +129,56 @@
         <button id="delete-data" type="button" class="delete-button">Delete my data</button>
       </footer>
     </main>
+    <div id="experience-overlay" class="experience-overlay" hidden>
+      <section
+        class="experience-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="experience-title"
+        aria-describedby="experience-countdown"
+      >
+        <div class="experience-heading">
+          <div>
+            <p id="experience-kind" class="card-kicker"></p>
+            <h2 id="experience-title"></h2>
+          </div>
+          <button id="experience-end" type="button" class="primary experience-end">End</button>
+        </div>
+        <p id="experience-countdown" class="experience-countdown" role="timer" aria-live="off"></p>
+
+        <div id="breathing-stage" class="experience-stage" hidden>
+          <div id="breathing-orb" class="breathing-orb" aria-hidden="true"></div>
+          <p id="breathing-cue" class="experience-cue" aria-live="polite">Breathe in</p>
+          <p class="experience-hint">Breathe comfortably. There is no breath holding.</p>
+        </div>
+
+        <div id="music-stage" class="experience-stage" hidden>
+          <div class="sound-waves" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <p class="experience-hint">A soft ambient tone. Play it only if you want to.</p>
+          <div class="sound-controls">
+            <button id="music-toggle" type="button" class="primary">Play ambient sound</button>
+            <label for="music-volume">Volume</label>
+            <input id="music-volume" type="range" min="0" max="100" value="20">
+          </div>
+          <p id="sound-status" class="experience-hint" role="status">Sound is off.</p>
+        </div>
+
+        <div id="focus-stage" class="experience-stage" hidden>
+          <div class="focus-shapes" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <p id="focus-prompt" class="focus-prompt" aria-live="polite"></p>
+          <button id="next-prompt" type="button" class="secondary">Next thought</button>
+        </div>
+
+        <div class="experience-quick-controls">
+          <button id="experience-stop-all" type="button" class="stop-all">Stop all</button>
+          <button id="experience-delete-data" type="button" class="delete-button">Delete my data</button>
+        </div>
+      </section>
+    </div>
     <script src="/app.js" defer></script>
   </body>
 </html>
