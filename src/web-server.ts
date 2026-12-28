@@ -4,8 +4,14 @@ import { fileURLToPath } from "node:url";
 import { runWebFlow, makePrivacyReceipt, registryForPage, WebStopError } from "./web-flow.js";
 import { AgentNetwork } from "./network.js";
 import { registry } from "./registry.js";
+import {
+  extractBusySlots,
+  isClockTime,
+  timetableWithBusySlots,
+  type BusySlotInput
+} from "./schedule-data.js";
 import type { PrivacyReceipt } from "./web-flow.js";
-import type { AgentInput, Timetable } from "./types.js";
+import type { Timetable } from "./types.js";
 
 interface PageRun {
   logs: string[];
@@ -15,17 +21,24 @@ interface PageRun {
   status: "running" | "stopped" | "completed" | "safety-stopped" | "error";
   stress: number;
   note: string | null;
+  currentTime: string;
+  error?: string;
   result?: { freeSlot: string; activity: string } | null;
   network?: AgentNetwork;
   activeAgent?: string;
   deleted: boolean;
 }
 
-const fieldNames: Array<keyof AgentInput> = ["stress", "note", "timetable", "freeMinutes"];
 const webRoot = new URL("../web/", import.meta.url);
 const timetableUrl = new URL("../data/timetable.json", import.meta.url);
-const timetable = JSON.parse(await readFile(fileURLToPath(timetableUrl), "utf8")) as Timetable;
+const sampleTimetable = JSON.parse(await readFile(fileURLToPath(timetableUrl), "utf8")) as Timetable;
+let timetable = sampleTimetable;
 let currentRun: PageRun | null = null;
+
+function currentClockTime(): string {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
 
 function sendJson(response: ServerResponse, status: number, value: unknown): void {
   response.writeHead(status, { "content-type": "application/json; charset=utf-8" });
@@ -71,7 +84,7 @@ async function processRun(run: PageRun): Promise<void> {
     const result = await runWebFlow({
       stress: run.stress,
       note,
-      currentTime: "11:00",
+      currentTime: run.currentTime,
       timetable,
       isStopped: (agentId) => stopRequested(run, agentId),
       log: (message) => appendLog(run, message),
@@ -116,8 +129,12 @@ async function processRun(run: PageRun): Promise<void> {
       appendLog(run, "Request stopped before the next step or result.");
     } else {
       run.status = "error";
+      run.error =
+        error instanceof Error && error.message.includes("No upcoming free slot")
+          ? "No free time remains today. Edit the busy slots or check the selected time."
+          : "Request could not be completed.";
       run.note = null;
-      appendLog(run, "Request could not be completed.");
+      appendLog(run, run.error);
     }
   } finally {
     run.activeAgent = undefined;
@@ -142,7 +159,8 @@ function stateSnapshot(): unknown {
     agents,
     logs: run?.logs ?? [],
     receipt: run?.receipt ?? [],
-    result: run?.result ?? null
+    result: run?.result ?? null,
+    error: run?.error ?? null
   };
 }
 
@@ -174,6 +192,46 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     sendJson(response, 200, stateSnapshot());
     return;
   }
+  if (request.method === "GET" && url.pathname === "/api/timetable") {
+    sendJson(response, 200, {
+      teacher: timetable.teacher,
+      dayStart: sampleTimetable.slots[0].start,
+      dayEnd: sampleTimetable.slots[sampleTimetable.slots.length - 1].end,
+      busySlots: extractBusySlots(timetable)
+    });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/timetable") {
+    const body = await readJson(request);
+    if (!Array.isArray(body.busySlots)) {
+      sendJson(response, 400, { error: "Provide a list of busy slots." });
+      return;
+    }
+    const busySlots: BusySlotInput[] = [];
+    for (const item of body.busySlots) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        sendJson(response, 400, { error: "Each busy slot needs a start and end time." });
+        return;
+      }
+      const slot = item as Record<string, unknown>;
+      if (!isClockTime(slot.start) || !isClockTime(slot.end)) {
+        sendJson(response, 400, { error: "Busy slot times must use 24-hour HH:MM format." });
+        return;
+      }
+      busySlots.push({ start: slot.start, end: slot.end });
+    }
+    try {
+      timetable = timetableWithBusySlots(sampleTimetable, busySlots);
+    } catch (error) {
+      sendJson(response, 400, {
+        error: error instanceof Error ? error.message : "Busy slot data is invalid."
+      });
+      return;
+    }
+    sendJson(response, 200, { saved: true });
+    return;
+  }
 
   if (request.method === "POST" && url.pathname === "/api/start") {
     const body = await readJson(request);
@@ -183,6 +241,14 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     }
     if (body.note !== undefined && typeof body.note !== "string") {
       sendJson(response, 400, { error: "Note must be text." });
+      return;
+    }
+    if (
+      body.timeOverride !== undefined &&
+      body.timeOverride !== "" &&
+      !isClockTime(body.timeOverride)
+    ) {
+      sendJson(response, 400, { error: "Time override must use 24-hour HH:MM format." });
       return;
     }
     if (currentRun?.status === "running") {
@@ -198,6 +264,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       status: "running",
       stress: Number(body.stress),
       note: typeof body.note === "string" ? body.note : "",
+      currentTime:
+        typeof body.timeOverride === "string" && body.timeOverride !== ""
+          ? body.timeOverride
+          : currentClockTime(),
       result: null,
       deleted: false
     };

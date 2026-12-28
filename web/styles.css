@@ -65,18 +65,44 @@ label {
 }
 
 select,
+input,
 textarea,
 button {
   font: inherit;
 }
 
 select,
+input,
 textarea {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid #adbbb3;
   border-radius: 8px;
   background: white;
+}
+
+small {
+  color: #53665b;
+}
+
+.busy-slots {
+  display: grid;
+  gap: 10px;
+}
+
+.busy-slot-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #d8e2dc;
+  border-radius: 9px;
+}
+
+.busy-slot-row label {
+  display: grid;
+  gap: 5px;
 }
 
 textarea {

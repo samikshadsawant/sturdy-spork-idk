@@ -4,6 +4,10 @@ const message = document.querySelector("#message");
 const agentsElement = document.querySelector("#agents");
 const logsElement = document.querySelector("#logs");
 const receiptElement = document.querySelector("#receipt");
+const timetableForm = document.querySelector("#timetable-form");
+const busySlotsElement = document.querySelector("#busy-slots");
+const scheduleMessage = document.querySelector("#schedule-message");
+let timetableLoaded = false;
 
 async function post(path, body = {}) {
   const response = await fetch(path, {
@@ -59,6 +63,40 @@ function renderList(element, items, renderItem) {
   }
 }
 
+function addBusySlotRow(slot = { start: "", end: "" }) {
+  const row = document.createElement("div");
+  row.className = "busy-slot-row";
+  for (const [label, value] of [["Start", slot.start], ["End", slot.end]]) {
+    const wrapper = document.createElement("label");
+    wrapper.textContent = label;
+    const input = document.createElement("input");
+    input.type = "time";
+    input.required = true;
+    input.value = value;
+    input.dataset.slotTime = label.toLowerCase();
+    wrapper.append(input);
+    row.append(wrapper);
+  }
+  const remove = addText(row, "button", "Remove");
+  remove.type = "button";
+  remove.addEventListener("click", () => row.remove());
+  busySlotsElement.append(row);
+}
+
+async function loadTimetable() {
+  try {
+    const response = await fetch("/api/timetable");
+    const data = await response.json();
+    document.querySelector("#schedule-day").textContent =
+      `${data.teacher}'s day: ${data.dayStart}–${data.dayEnd}`;
+    busySlotsElement.replaceChildren();
+    for (const slot of data.busySlots) addBusySlotRow(slot);
+    timetableLoaded = true;
+  } catch {
+    scheduleMessage.textContent = "Could not load the sample timetable.";
+  }
+}
+
 async function refresh() {
   try {
     const response = await fetch("/api/state");
@@ -77,6 +115,8 @@ async function refresh() {
       message.textContent = "Working… You can stop an agent or stop all.";
     } else if (state.status === "safety-stopped") {
       message.textContent = "The safety check stopped this request.";
+    } else if (state.status === "error") {
+      message.textContent = state.error || "Request could not be completed.";
     }
   } catch {
     message.textContent = "Could not load the current page state.";
@@ -89,11 +129,31 @@ form.addEventListener("submit", async (event) => {
   try {
     await post("/api/start", {
       stress: Number(document.querySelector("#stress").value),
-      note: noteField.value
+      note: noteField.value,
+      timeOverride: document.querySelector("#time-override").value
     });
     await refresh();
   } catch (error) {
     message.textContent = error.message;
+  }
+});
+
+document.querySelector("#add-busy-slot").addEventListener("click", () => {
+  addBusySlotRow();
+});
+
+timetableForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const busySlots = [...busySlotsElement.querySelectorAll(".busy-slot-row")].map((row) => ({
+    start: row.querySelector('[data-slot-time="start"]').value,
+    end: row.querySelector('[data-slot-time="end"]').value
+  }));
+  scheduleMessage.textContent = "Saving…";
+  try {
+    await post("/api/timetable", { busySlots });
+    scheduleMessage.textContent = "Busy times saved. Free periods were recalculated.";
+  } catch (error) {
+    scheduleMessage.textContent = error.message;
   }
 });
 
@@ -127,3 +187,4 @@ document.querySelector("#delete-data").addEventListener("click", async () => {
 
 setInterval(refresh, 400);
 refresh();
+if (!timetableLoaded) loadTimetable();

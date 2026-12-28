@@ -29,9 +29,26 @@
           <label for="note">Optional note</label>
           <textarea id="note" name="note" rows="3" maxlength="1000"
             placeholder="Your note is sent only to the check-in agent and is never added to logs."></textarea>
+          <label for="time-override">Current time (optional demo override)</label>
+          <input id="time-override" name="timeOverride" type="time">
+          <small>Leave blank to use the current local time.</small>
           <button type="submit" class="primary">Ask for help</button>
         </form>
         <p id="message" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="schedule-title">
+        <h2 id="schedule-title">Busy times</h2>
+        <p id="schedule-day"></p>
+        <p>Add or edit busy periods. Free times are made automatically from the gaps.</p>
+        <form id="timetable-form">
+          <div id="busy-slots" class="busy-slots"></div>
+          <div class="controls">
+            <button id="add-busy-slot" type="button">Add busy time</button>
+            <button type="submit" class="primary">Save busy times</button>
+          </div>
+        </form>
+        <p id="schedule-message" role="status" aria-live="polite"></p>
       </section>
 
       <section class="panel" aria-labelledby="agents-title">

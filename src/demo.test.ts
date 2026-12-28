@@ -10,6 +10,7 @@ import {
   runRejoinAttack
 } from "./attacks/scenarios.js";
 import { makePrivacyReceipt, runWebFlow, WebStopError } from "./web-flow.js";
+import { timetableWithBusySlots } from "./schedule-data.js";
 import type { AgentInput, Timetable } from "./types.js";
 
 const timetable: Timetable = {
@@ -216,4 +217,47 @@ test("web logs never include the note and receipt uses sent field names", async 
   assert.ok(logs.every((line) => !line.includes(note)));
   assert.deepEqual(receipts[0].seen, ["stress", "note"]);
   assert.ok(receipts[1].notSeen.includes("note"));
+});
+
+test("busy slot edits are validated and create free gaps", () => {
+  const updated = timetableWithBusySlots(timetable, [
+    { start: "10:00", end: "10:20" },
+    { start: "10:40", end: "11:00" }
+  ]);
+  assert.deepEqual(
+    updated.slots.map(({ start, end, status }) => `${start}-${end}:${status}`),
+    [
+      "10:00-10:20:busy",
+      "10:20-10:40:free",
+      "10:40-11:00:busy"
+    ]
+  );
+  assert.throws(
+    () => timetableWithBusySlots(timetable, [
+      { start: "10:00", end: "10:40" },
+      { start: "10:30", end: "10:50" }
+    ]),
+    /must not overlap/
+  );
+});
+
+test("web flow reports no upcoming free slot when busy periods fill the day", async () => {
+  const fullBusyDay = timetableWithBusySlots(timetable, [
+    { start: "10:00", end: "11:00" }
+  ]);
+
+  await assert.rejects(
+    runWebFlow({
+      stress: 4,
+      note: "",
+      currentTime: "10:00",
+      timetable: fullBusyDay,
+      isStopped: () => false,
+      log: () => {},
+      onReceive: () => {},
+      onNetwork: () => {},
+      delay: async () => {}
+    }),
+    /No upcoming free slot/
+  );
 });
