@@ -509,6 +509,8 @@ const server = createServer((request, response) => {
   });
 });
 
-server.listen(3000, "127.0.0.1", () => {
-  console.log("Teacher activity page: http://127.0.0.1:3000");
+const PORT = Number(process.env.PORT) || 3000;
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Teacher activity page running on port ${PORT}`);
 });
