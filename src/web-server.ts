@@ -12,6 +12,7 @@ import {
 } from "./schedule-data.js";
 import type { PrivacyReceipt } from "./web-flow.js";
 import type { Timetable } from "./types.js";
+import { createGeminiActivityChooser } from "./gemini.js";
 
 interface PageRun {
   logs: string[];
@@ -86,6 +87,7 @@ async function processRun(run: PageRun): Promise<void> {
       note,
       currentTime: run.currentTime,
       timetable,
+      chooseActivityId: createGeminiActivityChooser((message) => appendLog(run, message)),
       isStopped: (agentId) => stopRequested(run, agentId),
       log: (message) => appendLog(run, message),
       onReceive: (agentId, input) => {

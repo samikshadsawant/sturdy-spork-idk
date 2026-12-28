@@ -2,6 +2,7 @@ import type { Activity, AgentInput, CheckInResult, Timetable } from "./types.js"
 import { AgentNetwork, type SupportSelection } from "./network.js";
 import { hasDangerNote } from "./flow.js";
 import { registry } from "./registry.js";
+import type { ActivityIdChooser } from "./gemini.js";
 
 const knownFields: Array<keyof AgentInput> = [
   "stress",
@@ -28,6 +29,7 @@ export interface WebFlowOptions {
   onReceive: (agentId: string, input: AgentInput) => void;
   onNetwork: (network: AgentNetwork) => void;
   delay?: (milliseconds: number) => Promise<void>;
+  chooseActivityId?: ActivityIdChooser;
 }
 
 export interface WebFlowResult {
@@ -68,6 +70,7 @@ export async function runWebFlow(options: WebFlowOptions): Promise<WebFlowResult
   const network = new AgentNetwork(options.timetable, options.currentTime, {
     log,
     onReceive: options.onReceive,
+    chooseActivityId: options.chooseActivityId,
     assertCanRun: assertCanContinue,
     beforeAgent: async (agentId, requestedBy) => {
       assertCanContinue(agentId, requestedBy);

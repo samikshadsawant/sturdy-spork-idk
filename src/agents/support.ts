@@ -5,6 +5,7 @@ import {
   type SignedBody,
   type SignedReply
 } from "../signing.js";
+import type { ActivityIdChooser } from "../gemini.js";
 
 const identity = createAgentIdentity();
 export const publicKey = identity.publicKey;
@@ -32,7 +33,32 @@ export function runSupport(input: AgentInput): Activity {
 
 export function runSignedSupport(
   input: AgentInput,
-  task: Pick<SignedBody<unknown>, "taskId" | "nonce">
-): SignedReply<unknown> {
-  return identity.signReply({ ...task, payload: runSupport(input) });
+  task: Pick<SignedBody<unknown>, "taskId" | "nonce">,
+  chooseActivityId?: ActivityIdChooser,
+  log: (message: string) => void = () => {}
+): Promise<SignedReply<unknown>> {
+  return (async () => {
+    const stress = input.stress;
+    const freeMinutes = input.freeMinutes;
+    if (stress === undefined || freeMinutes === undefined) {
+      throw new Error("Support requires stress and free minutes.");
+    }
+
+    let activity: Activity | undefined;
+    if (chooseActivityId) {
+      const id = await chooseActivityId(stress, freeMinutes, activities);
+      activity = id ? activities.find((approved) => approved.id === id) : undefined;
+      if (activity) {
+        log(`support-agent used Gemini activity id "${activity.id}".`);
+      } else {
+        log("support-agent used the rule-based fallback.");
+      }
+    } else {
+      log("support-agent used the rule-based choice (Gemini is not enabled).");
+    }
+    return identity.signReply({
+      ...task,
+      payload: activity ?? runSupport(input)
+    });
+  })();
 }

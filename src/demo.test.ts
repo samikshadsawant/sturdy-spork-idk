@@ -11,6 +11,8 @@ import {
 } from "./attacks/scenarios.js";
 import { makePrivacyReceipt, runWebFlow, WebStopError } from "./web-flow.js";
 import { timetableWithBusySlots } from "./schedule-data.js";
+import { createGeminiActivityChooser } from "./gemini.js";
+import activities from "../data/activities.json" with { type: "json" };
 import type { AgentInput, Timetable } from "./types.js";
 
 const timetable: Timetable = {
@@ -260,4 +262,63 @@ test("web flow reports no upcoming free slot when busy periods fill the day", as
     }),
     /No upcoming free slot/
   );
+});
+
+test("Gemini request sends only stress, free minutes, and approved activities", async () => {
+  let sentBody: Record<string, unknown> | undefined;
+  const logs: string[] = [];
+  const chooser = createGeminiActivityChooser(
+    (line) => logs.push(line),
+    {
+      apiKey: "test-secret",
+      model: "test-model",
+      fetchImpl: async (_url, init) => {
+        sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "shoulder-release" }] } }]
+        }), { status: 200 });
+      }
+    }
+  );
+
+  const selected = await chooser(4, 10, activities);
+  const content = sentBody?.contents as Array<{ parts: Array<{ text: string }> }>;
+  const input = JSON.parse(content[0].parts[0].text) as Record<string, unknown>;
+  assert.equal(selected, "shoulder-release");
+  assert.deepEqual(Object.keys(input).sort(), ["activities", "freeMinutes", "stress"]);
+  assert.ok(!JSON.stringify(sentBody).includes("test-secret"));
+  assert.ok(logs.every((line) => !line.includes("test-secret")));
+});
+
+test("Gemini invalid id falls back without a real API call", async () => {
+  const logs: string[] = [];
+  const chooser = createGeminiActivityChooser(
+    (line) => logs.push(line),
+    {
+      apiKey: "test-secret",
+      model: "test-model",
+      fetchImpl: async () => new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: "not-an-activity" }] } }]
+      }), { status: 200 })
+    }
+  );
+
+  assert.equal(await chooser(4, 10, activities), null);
+  assert.ok(logs.some((line) => line.includes("invalid activity id")));
+  assert.ok(logs.every((line) => !line.includes("test-secret")));
+});
+
+test("network checker rejects Gemini activity that does not fit", async () => {
+  const logs: string[] = [];
+  const network = new AgentNetwork(timetable, "10:00", {
+    log: (line) => logs.push(line),
+    chooseActivityId: async () => "mindful-tea"
+  });
+
+  await assert.rejects(
+    network.askBySkill("support", { stress: 4, freeMinutes: 3 }),
+    /No unblocked support agent/
+  );
+  assert.ok(logs.some((line) => line.includes("support-agent rejected")));
+  assert.ok(logs.some((line) => line.includes("needs 10 minutes but only 3")));
 });

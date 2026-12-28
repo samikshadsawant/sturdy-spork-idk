@@ -5,6 +5,7 @@ import { runCheckIn, runSignedCheckIn } from "./agents/check-in.js";
 import { runSignedImpostor } from "./agents/impostor.js";
 import { runSchedule, runSignedSchedule } from "./agents/schedule.js";
 import { runSignedSupport, runSupport } from "./agents/support.js";
+import type { ActivityIdChooser } from "./gemini.js";
 import { registry, type AgentRegistryEntry } from "./registry.js";
 import {
   createSignedRequest,
@@ -28,7 +29,9 @@ import type {
 export type AgentRunner = (
   input: AgentInput,
   network: AgentNetworkInterface,
-  task: Pick<SignedBody<unknown>, "taskId" | "nonce">
+  task: Pick<SignedBody<unknown>, "taskId" | "nonce">,
+  chooseActivityId?: ActivityIdChooser,
+  log?: AgentLogHandler
 ) => SignedReply<unknown> | Promise<SignedReply<unknown>>;
 
 interface AgentConnectionReply {
@@ -43,8 +46,8 @@ const initialRunners: Record<string, AgentRunner> = {
     runSignedCheckIn(input, network, task),
   "schedule-agent": (input, _network, task) =>
     runSignedSchedule(input, task),
-  "support-agent": (input, _network, task) =>
-    runSignedSupport(input, task)
+  "support-agent": (input, _network, task, chooseActivityId, log) =>
+    runSignedSupport(input, task, chooseActivityId, log)
 };
 
 export interface AgentNetworkOptions {
@@ -54,6 +57,7 @@ export interface AgentNetworkOptions {
   taskIdFactory?: () => string;
   beforeAgent?: (agentId: string, requestedBy?: string) => Promise<void>;
   assertCanRun?: (agentId: string, requestedBy?: string) => void;
+  chooseActivityId?: ActivityIdChooser;
 }
 
 export interface SupportSelection {
@@ -335,7 +339,13 @@ export class AgentNetwork implements AgentNetworkInterface {
     this.currentAgentId = agent.id;
     let reply: SignedReply<unknown>;
     try {
-      reply = await runner(request.payload, this, { taskId, nonce });
+      reply = await runner(
+        request.payload,
+        this,
+        { taskId, nonce },
+        agent.id === "support-agent" ? this.options.chooseActivityId : undefined,
+        this.log
+      );
     } finally {
       this.currentAgentId = previousAgentId;
     }

@@ -1,5 +1,6 @@
 import type { Activity, AgentReceiveHandler, CheckInResult, Timetable } from "./types.js";
 import { AgentNetwork, type SupportSelection } from "./network.js";
+import type { ActivityIdChooser } from "./gemini.js";
 import { registry } from "./registry.js";
 
 const dangerPhrases = [
@@ -23,6 +24,7 @@ export interface FlowOptions {
   timetable: Timetable;
   log?: (message: string) => void;
   onReceive?: AgentReceiveHandler;
+  chooseActivityId?: ActivityIdChooser;
 }
 
 export interface FlowResult {
@@ -48,7 +50,8 @@ export async function runFlow(options: FlowOptions): Promise<FlowResult> {
   }
   const network = new AgentNetwork(options.timetable, options.currentTime, {
     onReceive: options.onReceive,
-    log
+    log,
+    chooseActivityId: options.chooseActivityId
   });
   const checkIn = (await network.askBySkill("check-in", {
     stress: options.stress,
