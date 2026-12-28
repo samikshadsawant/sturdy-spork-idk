@@ -34,7 +34,7 @@ and is not logged.
 **AI log.** GitHub Copilot wrote the code and tests. Claude helped with
 planning, writing prompts, and reviewing Copilot's reports. What went wrong:
 TypeScript type errors, failed test runs, patches that did not apply, and
-`network.ts` reverting to an older version during a session (cause unknown).
+`network.ts` appeared to revert to an older version, probably because the web branch was started from main without the security and attack branches. The code was rebuilt and retested.
 Rejected the AI-suggested duty-swap task to keep real-time teacher support;
 dropped the plan to reuse an existing support-ticket repo; closed the
 same-owner rejoin trick after its attack script showed it worked.
