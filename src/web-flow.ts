@@ -1,4 +1,11 @@
-import type { Activity, AgentInput, CheckInResult, Timetable } from "./types.js";
+import type {
+  Activity,
+  AgentDataField,
+  AgentFieldRequestHandler,
+  AgentInput,
+  CheckInResult,
+  Timetable
+} from "./types.js";
 import { AgentNetwork, type SupportSelection } from "./network.js";
 import { hasDangerNote } from "./flow.js";
 import { registry } from "./registry.js";
@@ -8,7 +15,8 @@ const knownFields: Array<keyof AgentInput> = [
   "stress",
   "note",
   "timetable",
-  "freeMinutes"
+  "freeMinutes",
+  "teacher"
 ];
 
 export class WebStopError extends Error {}
@@ -17,6 +25,7 @@ export interface PrivacyReceipt {
   agentId: string;
   seen: string[];
   notSeen: string[];
+  refused?: string[];
 }
 
 export interface WebFlowOptions {
@@ -27,6 +36,7 @@ export interface WebFlowOptions {
   isStopped: (agentId?: string) => boolean;
   log: (message: string) => void;
   onReceive: (agentId: string, input: AgentInput) => void;
+  onFieldRequest?: AgentFieldRequestHandler;
   onNetwork: (network: AgentNetwork) => void;
   onStep?: (step: "check-in" | "schedule" | "support") => void;
   delay?: (milliseconds: number) => Promise<void>;
@@ -84,6 +94,21 @@ export function makePrivacyReceipt(agentId: string, input: AgentInput): PrivacyR
   };
 }
 
+export function makeFieldRequestReceipt(
+  agentId: string,
+  requestedFields: readonly AgentDataField[],
+  returnedFields: readonly AgentDataField[],
+  denied: boolean
+): PrivacyReceipt {
+  const seen = [...returnedFields];
+  return {
+    agentId: `${agentId} (extra field request)`,
+    seen,
+    notSeen: knownFields.filter((field) => !seen.includes(field)),
+    ...(denied ? { refused: [...requestedFields] } : {})
+  };
+}
+
 export async function runWebFlow(options: WebFlowOptions): Promise<WebFlowResult> {
   const assertCanContinue = (agentId?: string, requestedBy?: string) => {
     if (
@@ -108,6 +133,7 @@ export async function runWebFlow(options: WebFlowOptions): Promise<WebFlowResult
   const network = new AgentNetwork(options.timetable, options.currentTime, {
     log,
     onReceive: options.onReceive,
+    onFieldRequest: options.onFieldRequest,
     chooseActivityId: options.chooseActivityId,
     onGeminiRequest: options.onGeminiRequest,
     assertCanRun: assertCanContinue,

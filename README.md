@@ -8,7 +8,10 @@ fixed example.
 The network filters fields by each agent's registry permissions and signs
 requests and replies with Ed25519 keys. Support suggestions are checked against
 the approved activity list, stress range, and free minutes. A basic danger-word
-check runs before agents are asked.
+check runs before agents are asked. Agents can request additional fields from
+the network; the caller is identified by its active network connection, and
+only fields permitted by its registry entry can be returned. A refused request
+returns no data, costs 20 score points, and logs field names without values.
 
 ## Setup
 
@@ -69,7 +72,9 @@ stress level and free time. Confirming is on-screen only. “Suggest something
 else” runs another support step on the same network and excludes activities
 already shown. Stop controls apply to that step as well. Logs never include
 the note. The privacy receipt reports fields actually sent; when called,
-Gemini receives stress, free minutes, and the approved activity list.
+Gemini receives stress, free minutes, and the approved activity list. The
+privacy receipt also marks extra fields that an agent requested and the
+network refused.
 “Delete my data” clears the current request data without resetting its scores.
 
 ### Attack demonstrations
@@ -83,10 +88,14 @@ response, and relevant score changes.
 | `npm run attack:reviews` | Three fake 5-star reviews are rejected. The bad agent's score remains **30 → 30**. |
 | `npm run attack:badwork` | The careless agent returns a 6-minute activity for a 5-minute slot. It is rejected and goes **30 → 10**; valid support goes **30 → 35**. |
 | `npm run attack:rejoin` | On the **1-minute** setup task, careless support returns work that is too long and falls **30 → 10**; the good agent has no fitting activity and does not reply. The same-owner agent inherits **10**, is blocked, and receives no task. The made-up owner starts at **30**, receives the later 5-minute task, and falls **30 → 10** after returning 6-minute work. Valid support passes, **30 → 35**. |
+| `npm run attack:snoop` | Snooping support asks for the note, timetable, and teacher identity. All are refused without returning values; its score falls **30 → 10**. Good support completes the task and goes **30 → 35**. |
 
+Support runs also try the registered snooping agent, which is refused and
+penalized **30 → 10** in that run. Fake-review demonstrations do not run a task.
 ## Current limits
 
 Scores and timetable edits are not persisted between server runs. Owners are
 self-declared; the rejoin demo illustrates that a new owner can start fresh.
 The danger-word list is incomplete, and activity checks are basic data checks,
-not clinical guidance or a safety assessment.
+not clinical guidance or a safety assessment. The field firewall is not a
+sandbox against code running in the same process.

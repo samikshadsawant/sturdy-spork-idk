@@ -3,6 +3,7 @@ import activities from "../data/activities.json" with { type: "json" };
 import { runCarelessSupport, runSignedCarelessSupport } from "./agents/careless-support.js";
 import { runCheckIn, runSignedCheckIn } from "./agents/check-in.js";
 import { runSignedImpostor } from "./agents/impostor.js";
+import { runSignedSnoopingSupport } from "./agents/snooping-support.js";
 import { runSchedule, runSignedSchedule } from "./agents/schedule.js";
 import { runSignedSupport, runSupport } from "./agents/support.js";
 import type { ActivityIdChooser } from "./gemini.js";
@@ -18,6 +19,8 @@ import {
 } from "./signing.js";
 import type {
   Activity,
+  AgentDataField,
+  AgentFieldRequestHandler,
   AgentInput,
   AgentLogHandler,
   AgentNetwork as AgentNetworkInterface,
@@ -43,6 +46,7 @@ export type AgentRunner = (
 interface AgentConnectionReply {
   connectedAgentId: string;
   payload: unknown;
+  fieldRequestDenied: boolean;
 }
 
 const initialRunners: Record<string, AgentRunner> = {
@@ -68,7 +72,9 @@ const initialRunners: Record<string, AgentRunner> = {
       log,
       excludedActivityIds,
       onGeminiRequest
-    )
+    ),
+  "snooping-support-agent": (_input, network, task) =>
+    runSignedSnoopingSupport(network, task)
 };
 
 export interface AgentNetworkOptions {
@@ -79,6 +85,7 @@ export interface AgentNetworkOptions {
   beforeAgent?: (agentId: string, requestedBy?: string) => Promise<void>;
   assertCanRun?: (agentId: string, requestedBy?: string) => void;
   chooseActivityId?: ActivityIdChooser;
+  onFieldRequest?: AgentFieldRequestHandler;
   onGeminiRequest?: (sent: {
     stress: number;
     freeMinutes: number;
@@ -98,16 +105,22 @@ export class AgentNetwork implements AgentNetworkInterface {
   private readonly agents: AgentRegistryEntry[] = [...registry];
   private readonly scores = new Map<string, number>(registry.map((agent) => [agent.id, 30]));
   private readonly runners = new Map<string, AgentRunner>(Object.entries(initialRunners));
+  private readonly availableData: AgentInput;
   private readonly log: AgentLogHandler;
   private readonly nonceFactory: () => string;
   private readonly taskIdFactory: () => string;
   private currentAgentId?: string;
+  private currentAgentFieldRequestDenied = false;
 
   constructor(
     private readonly timetable: Timetable,
     private readonly currentTime: string,
     private readonly options: AgentNetworkOptions = {}
   ) {
+    this.availableData = {
+      timetable: { ...timetable, currentTime },
+      teacher: timetable.teacher
+    };
     this.log = options.log ?? console.log;
     this.nonceFactory = options.nonceFactory ?? (() => randomBytes(16).toString("base64url"));
     this.taskIdFactory = options.taskIdFactory ?? randomUUID;
@@ -115,6 +128,46 @@ export class AgentNetwork implements AgentNetworkInterface {
 
   scoreFor(agentId: string): number | undefined {
     return this.scores.get(agentId);
+  }
+
+  requestFields(fields: readonly AgentDataField[]): Partial<AgentInput> {
+    const agentId = this.currentAgentId;
+    const requestedFields = [...fields];
+    if (!agentId) {
+      this.log(
+        `Privacy firewall denied an unconnected field request: ${requestedFields.join(", ")}.`
+      );
+      return {};
+    }
+
+    const agent = this.agents.find((entry) => entry.id === agentId);
+    if (!agent) {
+      this.log(
+        `Privacy firewall denied an unregistered connection's field request: ${requestedFields.join(", ")}.`
+      );
+      return {};
+    }
+
+    const score = this.scores.get(agentId) ?? 0;
+    if (requestedFields.some((field) => !agent.allowedFields.includes(field))) {
+      const updatedScore = score - 20;
+      this.scores.set(agentId, updatedScore);
+      this.currentAgentFieldRequestDenied = true;
+      this.options.onFieldRequest?.(agentId, requestedFields, [], true);
+      this.log(
+        `Privacy firewall refused ${agentId} fields: ${requestedFields.join(", ")}. Score ${score} -> ${updatedScore}.`
+      );
+      return {};
+    }
+
+    const data = Object.fromEntries(
+      requestedFields
+        .filter((field) => this.availableData[field] !== undefined)
+        .map((field) => [field, this.availableData[field]])
+    ) as Partial<AgentInput>;
+    const returnedFields = Object.keys(data) as AgentDataField[];
+    this.options.onFieldRequest?.(agentId, requestedFields, returnedFields, false);
+    return data;
   }
 
   submitReview(agentId: string, reviewerId: string, stars: number): false {
@@ -155,6 +208,9 @@ export class AgentNetwork implements AgentNetworkInterface {
   }
 
   async askBySkill(skill: string, input: AgentInput = {}): Promise<unknown> {
+    if (!this.currentAgentId) {
+      this.rememberTopLevelData(input);
+    }
     if (skill === "support") {
       return this.askSupport(input);
     }
@@ -171,6 +227,9 @@ export class AgentNetwork implements AgentNetworkInterface {
     input: AgentInput,
     excludedActivityIds: readonly string[] = []
   ): Promise<SupportSelection> {
+    if (!this.currentAgentId) {
+      this.rememberTopLevelData(input);
+    }
     const stress = input.stress;
     const freeMinutes = input.freeMinutes;
     if (stress === undefined || freeMinutes === undefined) {
@@ -226,6 +285,10 @@ export class AgentNetwork implements AgentNetworkInterface {
       let candidate: unknown;
       try {
         const reply = await this.requestAgent(agent, input, excludedActivityIds);
+        if (reply.fieldRequestDenied) {
+          this.log(`${agent.id} was skipped after its extra-field request was refused.`);
+          continue;
+        }
         candidate = reply.payload;
         if (this.isClaimedReply(candidate)) {
           if (candidate.claimedId !== reply.connectedAgentId) {
@@ -389,8 +452,11 @@ export class AgentNetwork implements AgentNetworkInterface {
       throw new Error(`No connected runner exists for agent "${agent.id}".`);
     }
     const previousAgentId = this.currentAgentId;
+    const previousFieldRequestDenied = this.currentAgentFieldRequestDenied;
     this.currentAgentId = agent.id;
+    this.currentAgentFieldRequestDenied = false;
     let reply: SignedReply<unknown>;
+    let fieldRequestDenied = false;
     try {
       reply = await runner(
         request.payload,
@@ -402,12 +468,23 @@ export class AgentNetwork implements AgentNetworkInterface {
         agent.id === "support-agent" ? this.options.onGeminiRequest : undefined
       );
     } finally {
+      fieldRequestDenied = this.currentAgentFieldRequestDenied;
       this.currentAgentId = previousAgentId;
+      this.currentAgentFieldRequestDenied = previousFieldRequestDenied;
     }
     this.options.assertCanRun?.(agent.id, requestedBy);
     return {
       connectedAgentId: agent.id,
-      payload: verifiedReplyPayload(reply, agent.publicKey, taskId, nonce)
+      payload: verifiedReplyPayload(reply, agent.publicKey, taskId, nonce),
+      fieldRequestDenied
     };
+  }
+
+  private rememberTopLevelData(input: AgentInput): void {
+    if (input.stress !== undefined) this.availableData.stress = input.stress;
+    if (input.note !== undefined) this.availableData.note = input.note;
+    if (input.freeMinutes !== undefined) {
+      this.availableData.freeMinutes = input.freeMinutes;
+    }
   }
 }

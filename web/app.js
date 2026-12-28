@@ -232,8 +232,12 @@ async function refresh() {
     renderList(
       receiptElement,
       state.receipt,
-      (entry) =>
-        `${entry.agentId}: saw ${entry.seen.join(", ") || "no fields"}; did not see ${entry.notSeen.join(", ") || "no other fields"}`
+      (entry) => {
+        const refused = entry.refused?.length
+          ? `; requested but refused ${entry.refused.join(", ")}`
+          : "";
+        return `${entry.agentId}: saw ${entry.seen.join(", ") || "no fields"}; did not see ${entry.notSeen.join(", ") || "no other fields"}${refused}`;
+      }
     );
     currentRunStatus = state.status;
     activeStep.textContent = state.status === "running" && state.activeStep

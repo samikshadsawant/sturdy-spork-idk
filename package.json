@@ -11,7 +11,8 @@
     "attack:impersonate": "npm run build && node dist/attacks/impersonate.js",
     "attack:reviews": "npm run build && node dist/attacks/reviews.js",
     "attack:badwork": "npm run build && node dist/attacks/badwork.js",
-    "attack:rejoin": "npm run build && node dist/attacks/rejoin.js"
+    "attack:rejoin": "npm run build && node dist/attacks/rejoin.js",
+    "attack:snoop": "npm run build && node dist/attacks/snoop.js"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

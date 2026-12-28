@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   runWebFlow,
   runSupportStep,
+  makeFieldRequestReceipt,
   makePrivacyReceipt,
   registryForPage,
   WebStopError
@@ -125,6 +126,17 @@ async function processRun(run: PageRun): Promise<void> {
         appendLog(
           run,
           `${agentId} received fields: ${receipt.seen.join(", ") || "none"}.`
+        );
+      },
+      onFieldRequest: (agentId, requestedFields, returnedFields, denied) => {
+        run.receipt.push(
+          makeFieldRequestReceipt(agentId, requestedFields, returnedFields, denied)
+        );
+        appendLog(
+          run,
+          denied
+            ? `${agentId} extra-field request refused: ${requestedFields.join(", ")}.`
+            : `${agentId} extra-field request returned: ${returnedFields.join(", ") || "no fields"}.`
         );
       },
       onNetwork: (network) => {

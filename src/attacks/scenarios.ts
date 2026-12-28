@@ -88,6 +88,37 @@ export async function runBadWorkAttack(log: AgentLogHandler = console.log) {
   return { attackerScoreBefore, attackerScoreAfter, selectedAgentId: selection.agentId };
 }
 
+export async function runSnoopAttack(log: AgentLogHandler = console.log) {
+  log("Attacker tried: snooping-support requested the note, timetable, and teacher identity.");
+  const attackerId = "snooping-support-agent";
+  let refusedFields: string[] = [];
+  const network = new AgentNetwork(timetable, "10:00", {
+    log,
+    onFieldRequest: (agentId, requestedFields, _returnedFields, denied) => {
+      if (agentId === attackerId && denied) {
+        refusedFields = [...requestedFields];
+      }
+    }
+  });
+  const attackerScoreBefore = network.scoreFor(attackerId)!;
+  const selection = await network.askBySkill("support", {
+    stress,
+    freeMinutes
+  }) as { agentId: string };
+  const attackerScoreAfter = network.scoreFor(attackerId)!;
+
+  log(
+    `Network response: refused ${refusedFields.join(", ") || "no extra fields"}; used ${selection.agentId}.`
+  );
+  log(`Snooping support score: ${attackerScoreBefore} -> ${attackerScoreAfter}.`);
+  log(`Good support agent completed the task: ${selection.agentId === "support-agent"}.`);
+  return {
+    attackerScoreBefore,
+    attackerScoreAfter,
+    selectedAgentId: selection.agentId
+  };
+}
+
 function makeCarelessRegistration(id: string, owner: string): {
   agent: AgentRegistryEntry;
   runner: AgentRunner;

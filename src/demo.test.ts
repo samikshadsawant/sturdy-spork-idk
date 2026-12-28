@@ -7,9 +7,11 @@ import {
   runBadWorkAttack,
   runFakeReviewsAttack,
   runImpersonationAttack,
-  runRejoinAttack
+  runRejoinAttack,
+  runSnoopAttack
 } from "./attacks/scenarios.js";
 import {
+  makeFieldRequestReceipt,
   makePrivacyReceipt,
   runSupportStep,
   runWebFlow,
@@ -168,6 +170,88 @@ test("bad work is penalised and a good agent is used", async () => {
   assert.equal(result.selectedAgentId, "support-agent");
 });
 
+test("snoop attack is refused, penalised, and followed by good support", async () => {
+  const logs: string[] = [];
+  const result = await runSnoopAttack((line) => logs.push(line));
+
+  assert.equal(result.attackerScoreBefore, 30);
+  assert.equal(result.attackerScoreAfter, 10);
+  assert.equal(result.selectedAgentId, "support-agent");
+  assert.ok(logs.some((line) =>
+    line.includes("Privacy firewall refused snooping-support-agent fields: note, timetable, teacher")
+  ));
+});
+
+test("refused extra fields return no values and never log those values", async () => {
+  const noteValue = "PRIVATE_NOTE_VALUE";
+  const teacherValue = "PRIVATE_TEACHER_VALUE";
+  const privateTimetable: Timetable = {
+    teacher: teacherValue,
+    slots: [{ start: "09:12", end: "09:34", status: "free" }]
+  };
+  const logs: string[] = [];
+  const fieldRequests: Array<{
+    agentId: string;
+    requestedFields: Array<keyof AgentInput>;
+    returnedFields: Array<keyof AgentInput>;
+    denied: boolean;
+  }> = [];
+  let allowedData: Partial<AgentInput> | undefined;
+  let refusedData: Partial<AgentInput> | undefined;
+  const identity = createAgentIdentity();
+  const network = new AgentNetwork(privateTimetable, "09:00", {
+    log: (line) => logs.push(line),
+    onFieldRequest: (agentId, requestedFields, returnedFields, denied) =>
+      fieldRequests.push({
+        agentId,
+        requestedFields: [...requestedFields],
+        returnedFields: [...returnedFields],
+        denied
+      })
+  });
+  network.registerAgent(
+    {
+      id: "field-firewall-test-agent",
+      owner: "field-firewall-test-owner",
+      skill: "support",
+      allowedFields: ["stress", "freeMinutes"],
+      publicKey: identity.publicKey
+    },
+    (_input, agentNetwork, task) => {
+      allowedData = agentNetwork.requestFields(["stress", "freeMinutes"]);
+      refusedData = agentNetwork.requestFields(["note", "timetable", "teacher"]);
+      return identity.signReply({ ...task, payload: null });
+    },
+    "support-agent"
+  );
+
+  const selection = await network.askSupport({
+    stress: 4,
+    note: noteValue,
+    freeMinutes: 5
+  });
+  const refusedRequest = fieldRequests.find(
+    ({ agentId, denied }) => agentId === "field-firewall-test-agent" && denied
+  );
+  const receipt = makeFieldRequestReceipt(
+    "field-firewall-test-agent",
+    refusedRequest?.requestedFields ?? [],
+    refusedRequest?.returnedFields ?? [],
+    refusedRequest?.denied ?? false
+  );
+
+  assert.deepEqual(allowedData, { stress: 4, freeMinutes: 5 });
+  assert.deepEqual(refusedData, {});
+  assert.equal(network.scoreFor("field-firewall-test-agent"), 10);
+  assert.equal(selection.agentId, "support-agent");
+  assert.deepEqual(receipt.refused, ["note", "timetable", "teacher"]);
+  const logged = logs.join("\n");
+  assert.ok(!logged.includes(noteValue));
+  assert.ok(!logged.includes(teacherValue));
+  assert.ok(!logged.includes("09:12"));
+  assert.ok(!logged.includes("09:34"));
+});
+
 test("rejoin scenario blocks same-owner agent at 10 without sending it a task", async () => {
   const result = await runRejoinAttack(() => {});
 
@@ -210,6 +294,7 @@ test("web logs never include the note and receipt uses sent field names", async 
   const note = "PRIVATE_NOTE_SHOULD_NEVER_BE_LOGGED";
   const logs: string[] = [];
   const receipts: ReturnType<typeof makePrivacyReceipt>[] = [];
+  const fieldRequestReceipts: ReturnType<typeof makeFieldRequestReceipt>[] = [];
   await runWebFlow({
     stress: 4,
     note,
@@ -218,6 +303,10 @@ test("web logs never include the note and receipt uses sent field names", async 
     isStopped: () => false,
     log: (line) => logs.push(line),
     onReceive: (agentId, input) => receipts.push(makePrivacyReceipt(agentId, input)),
+    onFieldRequest: (agentId, requested, returned, denied) =>
+      fieldRequestReceipts.push(
+        makeFieldRequestReceipt(agentId, requested, returned, denied)
+      ),
     onNetwork: () => {},
     delay: async () => {}
   });
@@ -225,6 +314,9 @@ test("web logs never include the note and receipt uses sent field names", async 
   assert.ok(logs.every((line) => !line.includes(note)));
   assert.deepEqual(receipts[0].seen, ["stress", "note"]);
   assert.ok(receipts[1].notSeen.includes("note"));
+  const refused = fieldRequestReceipts.find((entry) => entry.refused);
+  assert.deepEqual(refused?.refused, ["note", "timetable", "teacher"]);
+  assert.ok(logs.some((line) => line.includes("Privacy firewall refused")));
 });
 
 test("busy slot edits are validated and create free gaps", () => {

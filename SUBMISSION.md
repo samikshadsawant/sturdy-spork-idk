@@ -2,10 +2,12 @@
 
 **Design.** The network filters agent inputs by registry permissions and signs
 requests and replies. Each agent starts at 30; checked work earns 5, invalid
-work loses 20, and scores below 20 are blocked. Fake reviews do not affect
-scores. Re-registering an owner inherits that owner's lowest score. This makes
-score boosting by reviews ineffective, but is not tamper-proof: owner names
-are self-declared and scores are in memory.
+work loses 20, and scores below 20 are blocked. Extra-field requests are
+checked against the connected agent's registry permissions; refused requests
+return no data and incur a 20-point penalty. Fake reviews do not affect scores.
+Re-registering an owner inherits that owner's lowest score. This makes score
+boosting by reviews ineffective, but is not tamper-proof: owner names are
+self-declared and scores are in memory.
 
 **Attack results.** Impersonation: an impostor signs while claiming to be
 support; the network charges the connected impostor, **30 → 10**, not real
@@ -18,16 +20,20 @@ careless agent returns overlong work for the 1-minute setup and falls **30 →
 owner inherits **10**, is blocked, and receives no task. A made-up owner
 starts at **30**, receives the later 5-minute task, and falls to **10**;
 valid support passes, **30 → 35**.
+Snoop: the agent requests the note, timetable, and teacher identity; all are
+refused without values, **30 → 10**, then valid support passes, **30 → 35**.
 
 **Web and privacy.** The teacher can confirm a suggestion on screen or request
 another from the same network; already-shown activities are excluded.
 Confirmation sends nothing to an agent. The privacy receipt reflects fields
 actually sent and, if Gemini is called, records stress, free minutes, and the
-approved activity list. Logs do not include the note.
+approved activity list. It also shows refused extra-field requests. Logs do
+not include the note.
 
 **Limits and omissions.** Stolen agent private keys could permit forged
 replies. Owners are not authenticated. The danger-word list is incomplete;
 activity validation only checks listed values, duration, and stress range.
+The field firewall is not a sandbox against code in the same process.
 There is no database or persistent score/timetable storage, authentication,
 or real teacher data. These are deliberately out of scope for this local
 made-up-data prototype.

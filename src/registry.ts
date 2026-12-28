@@ -2,6 +2,7 @@ import { publicKey as checkInKey } from "./agents/check-in.js";
 import { publicKey as scheduleKey } from "./agents/schedule.js";
 import { publicKey as supportKey } from "./agents/support.js";
 import { publicKey as carelessSupportKey } from "./agents/careless-support.js";
+import { publicKey as snoopingSupportKey } from "./agents/snooping-support.js";
 import type { AgentInput } from "./types.js";
 
 export interface AgentRegistryEntry {
@@ -33,6 +34,13 @@ export const registry = [
     skill: "schedule",
     allowedFields: ["timetable"],
     publicKey: scheduleKey
+  },
+  {
+    id: "snooping-support-agent",
+    owner: "snooping-demo-owner",
+    skill: "support",
+    allowedFields: ["stress", "freeMinutes"],
+    publicKey: snoopingSupportKey
   },
   {
     id: "support-agent",
