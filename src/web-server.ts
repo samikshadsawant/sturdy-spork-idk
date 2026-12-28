@@ -1,7 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { runWebFlow, makePrivacyReceipt, registryForPage, WebStopError } from "./web-flow.js";
+import {
+  runWebFlow,
+  runSupportStep,
+  makePrivacyReceipt,
+  registryForPage,
+  WebStopError
+} from "./web-flow.js";
 import { AgentNetwork } from "./network.js";
 import { registry } from "./registry.js";
 import {
@@ -23,8 +29,20 @@ interface PageRun {
   stress: number;
   note: string | null;
   currentTime: string;
+  activeStep: "check-in" | "schedule" | "support" | null;
+  freeMinutes?: number;
+  shownActivityIds: string[];
+  notice?: string;
   error?: string;
-  result?: { freeSlot: string; activity: string } | null;
+  result?: {
+    freeSlot: string;
+    activity: string;
+    activityId: string;
+    activityName: string;
+    activityMinutes: number;
+    stress: number;
+    freeMinutes: number;
+  } | null;
   network?: AgentNetwork;
   activeAgent?: string;
   deleted: boolean;
@@ -35,6 +53,7 @@ const timetableUrl = new URL("../data/timetable.json", import.meta.url);
 const sampleTimetable = JSON.parse(await readFile(fileURLToPath(timetableUrl), "utf8")) as Timetable;
 let timetable = sampleTimetable;
 let currentRun: PageRun | null = null;
+let lastNetwork: AgentNetwork | undefined;
 
 function currentClockTime(): string {
   const now = new Date();
@@ -81,6 +100,7 @@ function stopRequested(run: PageRun, agentId?: string): boolean {
 async function processRun(run: PageRun): Promise<void> {
   const note = run.note ?? "";
   run.status = "running";
+  run.activeStep = "check-in";
   try {
     const result = await runWebFlow({
       stress: run.stress,
@@ -90,8 +110,16 @@ async function processRun(run: PageRun): Promise<void> {
       chooseActivityId: createGeminiActivityChooser((message) => appendLog(run, message)),
       isStopped: (agentId) => stopRequested(run, agentId),
       log: (message) => appendLog(run, message),
+      onStep: (step) => {
+        run.activeStep = step;
+      },
       onReceive: (agentId, input) => {
         run.activeAgent = agentId;
+        run.activeStep = agentId === "check-in-agent"
+          ? "check-in"
+          : agentId === "schedule-agent"
+            ? "schedule"
+            : "support";
         const receipt = makePrivacyReceipt(agentId, input);
         run.receipt.push(receipt);
         appendLog(
@@ -101,6 +129,18 @@ async function processRun(run: PageRun): Promise<void> {
       },
       onNetwork: (network) => {
         run.network = network;
+        lastNetwork = network;
+      },
+      onGeminiRequest: () => {
+        run.receipt.push({
+          agentId: "Google Gemini API",
+          seen: ["stress", "free minutes", "approved activity list"],
+          notSeen: ["note", "timetable"]
+        });
+        appendLog(
+          run,
+          "Google Gemini received stress, free minutes, and the approved activity list."
+        );
       }
     });
 
@@ -117,10 +157,18 @@ async function processRun(run: PageRun): Promise<void> {
       throw new WebStopError("Request stopped before showing a result.");
     }
     run.status = "completed";
+    run.freeMinutes = result.freeSlot?.minutes;
+    run.shownActivityIds = result.activity ? [result.activity.id] : [];
     run.result = {
       freeSlot: `${result.freeSlot?.start}-${result.freeSlot?.end}`,
-      activity: `${result.activity?.name} (${result.activity?.minutes} minutes)`
+      activity: `${result.activity?.name} (${result.activity?.minutes} minutes)`,
+      activityId: result.activity?.id ?? "",
+      activityName: result.activity?.name ?? "",
+      activityMinutes: result.activity?.minutes ?? 0,
+      stress: run.stress,
+      freeMinutes: result.freeSlot?.minutes ?? 0
     };
+    run.notice = undefined;
     run.note = null;
   } catch (error) {
     if (run.deleted || currentRun !== run) {
@@ -140,13 +188,78 @@ async function processRun(run: PageRun): Promise<void> {
     }
   } finally {
     run.activeAgent = undefined;
+    run.activeStep = null;
+  }
+}
+
+async function suggestAnother(run: PageRun): Promise<void> {
+  if (!run.network || run.freeMinutes === undefined || !run.result) {
+    run.status = "error";
+    run.error = "Run a check-in before asking for another suggestion.";
+    return;
+  }
+
+  run.status = "running";
+  run.activeStep = "support";
+  run.notice = undefined;
+  run.error = undefined;
+  appendLog(run, "Step active: support.");
+  try {
+    const selection = await runSupportStep({
+      network: run.network,
+      stress: run.stress,
+      freeMinutes: run.freeMinutes,
+      excludedActivityIds: run.shownActivityIds,
+      isStopped: (agentId) => stopRequested(run, agentId),
+      log: (message) => appendLog(run, message)
+    });
+
+    if (run.deleted || currentRun !== run) {
+      return;
+    }
+    if (stopRequested(run, selection.agentId)) {
+      throw new WebStopError("Support request stopped before showing a result.");
+    }
+    run.shownActivityIds.push(selection.activity.id);
+    run.result = {
+      ...run.result,
+      activity: `${selection.activity.name} (${selection.activity.minutes} minutes)`,
+      activityId: selection.activity.id,
+      activityName: selection.activity.name,
+      activityMinutes: selection.activity.minutes
+    };
+    run.notice = undefined;
+    run.status = "completed";
+  } catch (error) {
+    if (run.deleted || currentRun !== run) {
+      return;
+    }
+    if (error instanceof WebStopError) {
+      run.status = "stopped";
+      run.notice = "Suggestion stopped. Your previous suggestion is still here.";
+      appendLog(run, run.notice);
+    } else if (
+      error instanceof Error &&
+      error.message.includes("No other approved activity fits")
+    ) {
+      run.status = "completed";
+      run.notice = "No other activity fits this stress level and free time.";
+      appendLog(run, run.notice);
+    } else {
+      run.status = "completed";
+      run.notice = "Could not get another suggestion right now.";
+      appendLog(run, run.notice);
+    }
+  } finally {
+    run.activeAgent = undefined;
+    run.activeStep = null;
   }
 }
 
 function stateSnapshot(): unknown {
   const run = currentRun;
   const agents = registryForPage().map((agent) => {
-    const score = run?.network?.scoreFor(agent.id) ?? 30;
+    const score = (run?.network ?? lastNetwork)?.scoreFor(agent.id) ?? 30;
     const status = run?.stopAll || run?.stoppedAgents.has(agent.id)
       ? "stopped"
       : score < 20
@@ -162,7 +275,10 @@ function stateSnapshot(): unknown {
     logs: run?.logs ?? [],
     receipt: run?.receipt ?? [],
     result: run?.result ?? null,
-    error: run?.error ?? null
+    error: run?.error ?? null,
+    notice: run?.notice ?? null,
+    activeStep: run?.activeStep ?? null,
+    shownActivityIds: run?.shownActivityIds ?? []
   };
 }
 
@@ -270,10 +386,26 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
         typeof body.timeOverride === "string" && body.timeOverride !== ""
           ? body.timeOverride
           : currentClockTime(),
+      activeStep: "check-in",
+      shownActivityIds: [],
       result: null,
       deleted: false
     };
     void processRun(currentRun);
+    sendJson(response, 202, { started: true });
+    return;
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/suggest") {
+    if (!currentRun || currentRun.status !== "completed") {
+      sendJson(response, 409, { error: "Finish a suggestion before asking for another." });
+      return;
+    }
+    if (!currentRun.network || currentRun.freeMinutes === undefined) {
+      sendJson(response, 409, { error: "There is no activity to suggest from yet." });
+      return;
+    }
+    void suggestAnother(currentRun);
     sendJson(response, 202, { started: true });
     return;
   }
@@ -310,6 +442,18 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       sendJson(response, 200, { resumed: true });
       return;
     }
+    if (
+      currentRun.status === "stopped" &&
+      currentRun.note === null &&
+      currentRun.result
+    ) {
+      currentRun.stopAll = false;
+      currentRun.stoppedAgents.clear();
+      currentRun.status = "completed";
+      currentRun.notice = "Resumed. Your earlier suggestion is still here.";
+      sendJson(response, 200, { resumed: true });
+      return;
+    }
     if (currentRun.status !== "stopped" || currentRun.note === null) {
       sendJson(response, 409, { error: "Start a new request to continue." });
       return;
@@ -324,6 +468,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
 
   if (request.method === "POST" && url.pathname === "/api/delete") {
     if (currentRun) {
+      lastNetwork = currentRun.network ?? lastNetwork;
       currentRun.deleted = true;
       currentRun.stopAll = true;
       currentRun.note = null;

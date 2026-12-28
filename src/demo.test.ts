@@ -9,7 +9,12 @@ import {
   runImpersonationAttack,
   runRejoinAttack
 } from "./attacks/scenarios.js";
-import { makePrivacyReceipt, runWebFlow, WebStopError } from "./web-flow.js";
+import {
+  makePrivacyReceipt,
+  runSupportStep,
+  runWebFlow,
+  WebStopError
+} from "./web-flow.js";
 import { timetableWithBusySlots } from "./schedule-data.js";
 import { createGeminiActivityChooser } from "./gemini.js";
 import activities from "../data/activities.json" with { type: "json" };
@@ -163,11 +168,26 @@ test("bad work is penalised and a good agent is used", async () => {
   assert.equal(result.selectedAgentId, "support-agent");
 });
 
-test("same-owner rejoin inherits the blocked score", async () => {
-  const result = await runRejoinAttack(() => {});
+test("same-owner registration inherits the owner's lowest score", async () => {
+  const network = new AgentNetwork(timetable, "10:00", { log: () => {} });
+  await network.askBySkill("support", { stress: 4, freeMinutes: 5 });
+  assert.equal(network.scoreFor("careless-support-agent"), 10);
 
-  assert.equal(result.blockedScore, 10);
-  assert.equal(result.sameOwnerScore, 10);
+  const identity = createAgentIdentity();
+  network.registerAgent(
+    {
+      id: "careless-same-owner-test",
+      owner: "careless-demo-owner",
+      skill: "support",
+      allowedFields: ["stress", "freeMinutes"],
+      publicKey: identity.publicKey
+    },
+    (_input, _network, task) =>
+      identity.signReply({ ...task, payload: "unused" }),
+    "support-agent"
+  );
+
+  assert.equal(network.scoreFor("careless-same-owner-test"), 10);
 });
 
 test("new-owner rejoin gets a fresh score and is tried", async () => {
@@ -321,4 +341,82 @@ test("network checker rejects Gemini activity that does not fit", async () => {
   );
   assert.ok(logs.some((line) => line.includes("support-agent rejected")));
   assert.ok(logs.some((line) => line.includes("needs 10 minutes but only 3")));
+});
+
+test("suggest another reuses the network and excludes the shown activity", async () => {
+  let network: AgentNetwork | undefined;
+  const received: Array<{ agentId: string; input: AgentInput }> = [];
+  const first = await runWebFlow({
+    stress: 4,
+    note: "",
+    currentTime: "10:00",
+    timetable,
+    isStopped: () => false,
+    log: () => {},
+    onReceive: (agentId, input) => received.push({ agentId, input }),
+    onNetwork: (created) => {
+      network = created;
+    },
+    delay: async () => {}
+  });
+  assert.ok(network);
+  assert.ok(first.activity);
+  const scoreAfterFirst = network.scoreFor("support-agent");
+  const second = await runSupportStep({
+    network,
+    stress: 4,
+    freeMinutes: first.freeSlot!.minutes,
+    excludedActivityIds: [first.activity.id],
+    isStopped: () => false,
+    log: () => {}
+  });
+
+  assert.notEqual(second.activity.id, first.activity.id);
+  assert.equal(network.scoreFor("support-agent"), (scoreAfterFirst ?? 0) + 5);
+  const lastSupportInput = received.filter(({ agentId }) => agentId === "support-agent").at(-1)?.input;
+  assert.ok(lastSupportInput);
+  assert.deepEqual(Object.keys(lastSupportInput).sort(), ["freeMinutes", "stress"]);
+});
+
+test("stop during suggest another sends no agent request and keeps prior scores", async () => {
+  let network: AgentNetwork | undefined;
+  let stopped = false;
+  let armStop = false;
+  let receives = 0;
+  const first = await runWebFlow({
+    stress: 4,
+    note: "",
+    currentTime: "10:00",
+    timetable,
+    isStopped: (agentId) => agentId === "all" && stopped,
+    log: () => {},
+    onReceive: () => {
+      receives += 1;
+    },
+    onNetwork: (created) => {
+      network = created;
+    },
+    delay: async () => {
+      if (armStop) stopped = true;
+    }
+  });
+  assert.ok(network);
+  assert.ok(first.activity);
+  const receiveCountBefore = receives;
+  const scoreBefore = network.scoreFor("support-agent");
+  armStop = true;
+
+  await assert.rejects(
+    runSupportStep({
+      network,
+      stress: 4,
+      freeMinutes: first.freeSlot!.minutes,
+      excludedActivityIds: [first.activity.id],
+      isStopped: (agentId) => agentId === "all" && stopped,
+      log: () => {}
+    }),
+    WebStopError
+  );
+  assert.equal(receives, receiveCountBefore);
+  assert.equal(network.scoreFor("support-agent"), scoreBefore);
 });

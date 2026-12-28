@@ -31,7 +31,13 @@ export type AgentRunner = (
   network: AgentNetworkInterface,
   task: Pick<SignedBody<unknown>, "taskId" | "nonce">,
   chooseActivityId?: ActivityIdChooser,
-  log?: AgentLogHandler
+  log?: AgentLogHandler,
+  excludedActivityIds?: readonly string[],
+  onGeminiRequest?: (sent: {
+    stress: number;
+    freeMinutes: number;
+    activities: readonly Activity[];
+  }) => void
 ) => SignedReply<unknown> | Promise<SignedReply<unknown>>;
 
 interface AgentConnectionReply {
@@ -46,8 +52,23 @@ const initialRunners: Record<string, AgentRunner> = {
     runSignedCheckIn(input, network, task),
   "schedule-agent": (input, _network, task) =>
     runSignedSchedule(input, task),
-  "support-agent": (input, _network, task, chooseActivityId, log) =>
-    runSignedSupport(input, task, chooseActivityId, log)
+  "support-agent": (
+    input,
+    _network,
+    task,
+    chooseActivityId,
+    log,
+    excludedActivityIds,
+    onGeminiRequest
+  ) =>
+    runSignedSupport(
+      input,
+      task,
+      chooseActivityId,
+      log,
+      excludedActivityIds,
+      onGeminiRequest
+    )
 };
 
 export interface AgentNetworkOptions {
@@ -58,6 +79,11 @@ export interface AgentNetworkOptions {
   beforeAgent?: (agentId: string, requestedBy?: string) => Promise<void>;
   assertCanRun?: (agentId: string, requestedBy?: string) => void;
   chooseActivityId?: ActivityIdChooser;
+  onGeminiRequest?: (sent: {
+    stress: number;
+    freeMinutes: number;
+    activities: readonly Activity[];
+  }) => void;
 }
 
 export interface SupportSelection {
@@ -130,7 +156,7 @@ export class AgentNetwork implements AgentNetworkInterface {
 
   async askBySkill(skill: string, input: AgentInput = {}): Promise<unknown> {
     if (skill === "support") {
-      return this.askForSupport(input);
+      return this.askSupport(input);
     }
 
     const agent = this.agents.find((entry) => entry.skill === skill);
@@ -141,9 +167,30 @@ export class AgentNetwork implements AgentNetworkInterface {
     return (await this.requestAgent(agent, input)).payload;
   }
 
-  private async askForSupport(input: AgentInput): Promise<SupportSelection> {
-    if (input.stress === undefined || input.freeMinutes === undefined) {
+  async askSupport(
+    input: AgentInput,
+    excludedActivityIds: readonly string[] = []
+  ): Promise<SupportSelection> {
+    const stress = input.stress;
+    const freeMinutes = input.freeMinutes;
+    if (stress === undefined || freeMinutes === undefined) {
       throw new Error("Support requests require stress and free minutes.");
+    }
+
+    const excluded = new Set(excludedActivityIds);
+    const remainingFit = activities.filter(
+      (activity) =>
+        !excluded.has(activity.id) &&
+        activity.minutes <= freeMinutes &&
+        stress >= activity.minStress &&
+        stress <= activity.maxStress
+    );
+    if (remainingFit.length === 0) {
+      throw new Error(
+        excludedActivityIds.length === 0
+          ? "No approved activity fits the available time and stress level."
+          : "No other approved activity fits the available time and stress level."
+      );
     }
 
     const attempted = new Set<string>();
@@ -180,7 +227,7 @@ export class AgentNetwork implements AgentNetworkInterface {
 
       let candidate: unknown;
       try {
-        const reply = await this.requestAgent(agent, input);
+        const reply = await this.requestAgent(agent, input, excludedActivityIds);
         candidate = reply.payload;
         if (this.isClaimedReply(candidate)) {
           if (candidate.claimedId !== reply.connectedAgentId) {
@@ -201,10 +248,17 @@ export class AgentNetwork implements AgentNetworkInterface {
         continue;
       }
 
+      if (this.isActivity(candidate) && excluded.has(candidate.id)) {
+        this.log(
+          `${agent.id} repeated an activity already shown; skipped without changing its score.`
+        );
+        continue;
+      }
+
       const validatedActivity = this.validateActivity(
         candidate,
-        input.stress,
-        input.freeMinutes
+        stress,
+        freeMinutes
       );
       if (typeof validatedActivity === "string") {
         this.rejectSupport(agent.id, score, validatedActivity);
@@ -289,7 +343,8 @@ export class AgentNetwork implements AgentNetworkInterface {
 
   private async requestAgent(
     agent: AgentRegistryEntry,
-    input: AgentInput
+    input: AgentInput,
+    excludedActivityIds: readonly string[] = []
   ): Promise<AgentConnectionReply> {
     const requestedBy = this.currentAgentId;
     await this.options.beforeAgent?.(agent.id, requestedBy);
@@ -344,7 +399,9 @@ export class AgentNetwork implements AgentNetworkInterface {
         this,
         { taskId, nonce },
         agent.id === "support-agent" ? this.options.chooseActivityId : undefined,
-        this.log
+        this.log,
+        agent.id === "support-agent" ? excludedActivityIds : undefined,
+        agent.id === "support-agent" ? this.options.onGeminiRequest : undefined
       );
     } finally {
       this.currentAgentId = previousAgentId;

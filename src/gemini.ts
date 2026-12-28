@@ -5,7 +5,12 @@ import type { Activity } from "./types.js";
 export type ActivityIdChooser = (
   stress: number,
   freeMinutes: number,
-  approvedActivities: readonly Activity[]
+  approvedActivities: readonly Activity[],
+  onRequest?: (sent: {
+    stress: number;
+    freeMinutes: number;
+    activities: readonly Activity[];
+  }) => void
 ) => Promise<string | null>;
 
 export interface GeminiChooserOptions {
@@ -42,7 +47,7 @@ export function createGeminiActivityChooser(
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 5000;
 
-  return async (stress, freeMinutes, approvedActivities) => {
+  return async (stress, freeMinutes, approvedActivities, onRequest) => {
     if (!apiKey || !model) {
       log("Gemini not configured; using the rule-based activity choice.");
       return null;
@@ -55,6 +60,7 @@ export function createGeminiActivityChooser(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
       );
       url.searchParams.set("key", apiKey);
+      onRequest?.({ stress, freeMinutes, activities: approvedActivities });
       const response = await fetchImpl(url, {
         method: "POST",
         headers: { "content-type": "application/json" },

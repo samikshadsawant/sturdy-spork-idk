@@ -3,83 +3,130 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Teacher activity helper</title>
+    <title>Take a small break</title>
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <main>
-      <header>
-        <p class="eyebrow">Local demo · made-up data</p>
-        <h1>A small pause for a hard day</h1>
-        <p>Find a short calming activity for the next free time in the sample timetable.</p>
+      <header class="hero">
+        <p class="eyebrow">A little room to breathe</p>
+        <h1>Take a small break</h1>
+        <p class="hero-note">Private note handling · made-up sample data · Gemini gets stress, free minutes &amp; approved activities when enabled.</p>
+        <span class="shape shape-sun" aria-hidden="true"></span>
+        <span class="shape shape-square" aria-hidden="true"></span>
       </header>
 
-      <section class="panel" aria-labelledby="request-title">
-        <h2 id="request-title">Ask for help</h2>
+      <section class="panel checkin-card" aria-labelledby="request-title">
+        <p class="card-kicker">CHECK IN WITH YOURSELF</p>
+        <h2 id="request-title">How are you feeling?</h2>
         <form id="request-form">
-          <label for="stress">Stress level (1–5)</label>
-          <select id="stress" name="stress" required>
-            <option value="1">1 · Low</option>
-            <option value="2">2</option>
-            <option value="3" selected>3</option>
-            <option value="4">4</option>
-            <option value="5">5 · High</option>
+          <label class="stress-label" for="stress">Choose a stress level from 1 to 5</label>
+          <select id="stress" name="stress" hidden>
+            <option value="1">1 · Gentle</option>
+            <option value="2">2 · A little</option>
+            <option value="3" selected>3 · Steady</option>
+            <option value="4">4 · High</option>
+            <option value="5">5 · Very high</option>
           </select>
+          <div class="stress-choices" role="group" aria-label="Stress level">
+            <button type="button" class="stress-choice" data-stress="1" aria-pressed="false">
+              <span class="stress-number">1</span><span>Gentle</span>
+            </button>
+            <button type="button" class="stress-choice" data-stress="2" aria-pressed="false">
+              <span class="stress-number">2</span><span>A little</span>
+            </button>
+            <button type="button" class="stress-choice is-selected" data-stress="3" aria-pressed="true">
+              <span class="stress-number">3</span><span>Steady</span>
+            </button>
+            <button type="button" class="stress-choice" data-stress="4" aria-pressed="false">
+              <span class="stress-number">4</span><span>High</span>
+            </button>
+            <button type="button" class="stress-choice" data-stress="5" aria-pressed="false">
+              <span class="stress-number">5</span><span>Very high</span>
+            </button>
+          </div>
 
-          <label for="note">Optional note</label>
+          <label for="note">Anything you’d like to add? <span>(optional)</span></label>
           <textarea id="note" name="note" rows="3" maxlength="1000"
-            placeholder="Your note is sent only to the check-in agent and is never added to logs."></textarea>
-          <label for="time-override">Current time (optional demo override)</label>
-          <input id="time-override" name="timeOverride" type="time">
-          <small>Leave blank to use the current local time.</small>
-          <button type="submit" class="primary">Ask for help</button>
+            placeholder="Your note goes to check-in only and is never written to logs."></textarea>
+          <div class="time-row">
+            <label for="time-override">Demo time <span>(optional)</span></label>
+            <input id="time-override" name="timeOverride" type="time">
+            <small>Leave blank to use the current local time.</small>
+          </div>
+          <button type="submit" class="primary ask-button">Ask for help <span aria-hidden="true">→</span></button>
         </form>
-        <p id="message" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="panel" aria-labelledby="schedule-title">
+      <section class="panel result-card" aria-labelledby="result-title">
+        <p class="card-kicker">YOUR LITTLE RESET</p>
+        <h2 id="result-title">A moment just for you</h2>
+        <div id="activity-details" hidden>
+          <h3 id="activity-name"></h3>
+          <p id="activity-time" class="activity-time"></p>
+          <h4>Why this one?</h4>
+          <p id="activity-why"></p>
+          <div class="activity-actions">
+            <button id="confirm-activity" type="button" class="primary" disabled>Yes, I'll try it</button>
+            <button id="suggest-another" type="button" class="secondary" disabled>Suggest something else</button>
+          </div>
+        </div>
+        <p id="message" role="status" aria-live="polite">Your suggested activity and free time will appear here.</p>
+        <p id="active-step" class="active-step" aria-live="polite"></p>
+        <p id="activity-feedback" role="status" aria-live="polite"></p>
+        <span class="shape result-spark" aria-hidden="true">✦</span>
+      </section>
+
+      <section class="quick-controls" aria-label="Request controls">
+        <button id="stop-all" type="button" class="stop-all">Stop all</button>
+        <button id="resume" type="button" class="resume-button">Resume</button>
+      </section>
+
+      <section class="panel agents-panel" aria-labelledby="agents-title">
+        <div class="section-heading">
+          <div>
+            <p class="card-kicker">HERE TO HELP</p>
+            <h2 id="agents-title">Your support team</h2>
+            <p>Each agent only receives the fields it is allowed to see.</p>
+          </div>
+        </div>
+        <div id="agents" class="agents"></div>
+      </section>
+
+      <div class="details-grid">
+        <section class="panel receipt-panel" aria-labelledby="receipt-title">
+          <p class="card-kicker">FIELD-BY-FIELD</p>
+          <h2 id="receipt-title">Privacy receipt</h2>
+          <p>Fields sent to each agent, not the values.</p>
+          <ul id="receipt" class="receipt"></ul>
+        </section>
+
+        <section class="panel log-panel" aria-labelledby="log-title">
+          <p class="card-kicker">WHAT HAPPENED</p>
+          <h2 id="log-title">Live log</h2>
+          <ol id="logs" class="logs" aria-live="polite"></ol>
+        </section>
+      </div>
+
+      <section class="panel schedule-panel" aria-labelledby="schedule-title">
+        <p class="card-kicker">MAKE IT YOUR DAY</p>
         <h2 id="schedule-title">Busy times</h2>
         <p id="schedule-day"></p>
         <p>Add or edit busy periods. Free times are made automatically from the gaps.</p>
         <form id="timetable-form">
           <div id="busy-slots" class="busy-slots"></div>
           <div class="controls">
-            <button id="add-busy-slot" type="button">Add busy time</button>
+            <button id="add-busy-slot" type="button">Add busy time <span aria-hidden="true">+</span></button>
             <button type="submit" class="primary">Save busy times</button>
           </div>
         </form>
         <p id="schedule-message" role="status" aria-live="polite"></p>
       </section>
 
-      <section class="panel" aria-labelledby="agents-title">
-        <div class="section-heading">
-          <div>
-            <h2 id="agents-title">Agent profiles</h2>
-            <p>Stop an agent before its next step, or stop the whole request.</p>
-          </div>
-          <div class="controls">
-            <button id="stop-all" type="button" class="warning">Stop all</button>
-            <button id="resume" type="button">Resume</button>
-          </div>
-        </div>
-        <div id="agents" class="agents"></div>
-      </section>
-
-      <section class="panel" aria-labelledby="log-title">
-        <h2 id="log-title">Live log</h2>
-        <ol id="logs" class="logs" aria-live="polite"></ol>
-      </section>
-
-      <section class="panel" aria-labelledby="receipt-title">
-        <h2 id="receipt-title">Privacy receipt</h2>
-        <p>Lists fields actually sent by the network, not their values.</p>
-        <ul id="receipt" class="receipt"></ul>
-      </section>
-
-      <section class="delete-row">
-        <p>Delete the current request, log, and privacy receipt from this page.</p>
-        <button id="delete-data" type="button" class="warning">Delete my data</button>
-      </section>
+      <footer class="delete-row">
+        <p>Ready to clear this page’s current request, log, and receipt?</p>
+        <button id="delete-data" type="button" class="delete-button">Delete my data</button>
+      </footer>
     </main>
     <script src="/app.js" defer></script>
   </body>

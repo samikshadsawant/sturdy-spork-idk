@@ -3,19 +3,27 @@
 **Design.** The network filters agent inputs by registry permissions and signs
 requests and replies. Each agent starts at 30; checked work earns 5, invalid
 work loses 20, and scores below 20 are blocked. Fake reviews do not affect
-scores. This makes score boosting by reviews ineffective, but is not
-tamper-proof: owner names are self-declared and scores are in memory.
+scores. Re-registering an owner inherits that owner's lowest score. This makes
+score boosting by reviews ineffective, but is not tamper-proof: owner names
+are self-declared and scores are in memory.
 
 **Attack results.** Impersonation: an impostor signs while claiming to be
 support; the network charges the connected impostor, **30 → 10**, not real
 support, which passes and goes **30 → 35**. Fake reviews: three 5-star reviews
 are rejected, leaving the bad agent at **30 → 30**. Bad work: the careless
 agent's 6-minute suggestion for a 5-minute slot is rejected, **30 → 10**;
-valid support is tried and goes **30 → 35**. Rejoin: a new ID from the same
-owner inherits **10** and stays blocked. A made-up new owner starts at **30**
-and receives the task, but the careless activity fails checks and the new
-agent falls to **10**. Thus, the new owner bypasses the score block, not the
-activity checker.
+valid support is tried and goes **30 → 35**. In the rejoin command, the setup
+has only 1 free minute, so it has no fitting activity and does not lower a
+score. Both rejoin agents start at **30**; the same-owner and made-up-owner
+agents each receive the later 5-minute task, return 6-minute work, and fall to
+**10**. Valid support then passes, **30 → 35**. A separate test verifies that
+a same-owner registration inherits an already-blocked owner's score.
+
+**Web and privacy.** The teacher can confirm a suggestion on screen or request
+another from the same network; already-shown activities are excluded.
+Confirmation sends nothing to an agent. The privacy receipt reflects fields
+actually sent and, if Gemini is called, records stress, free minutes, and the
+approved activity list. Logs do not include the note.
 
 **Limits and omissions.** Stolen agent private keys could permit forged
 replies. Owners are not authenticated. The danger-word list is incomplete;
@@ -34,7 +42,9 @@ and is not logged.
 **AI log.** GitHub Copilot wrote the code and tests. Claude helped with
 planning, writing prompts, and reviewing Copilot's reports. What went wrong:
 TypeScript type errors, failed test runs, patches that did not apply, and
-`network.ts` appeared to revert to an older version, probably because the web branch was started from main without the security and attack branches. The code was rebuilt and retested.
-Rejected the AI-suggested duty-swap task to keep real-time teacher support;
-dropped the plan to reuse an existing support-ticket repo; closed the
-same-owner rejoin trick after its attack script showed it worked.
+`network.ts` appeared to revert to an older version, probably because the web
+branch was started from main without the security and attack branches. The
+code was rebuilt and retested. Rejected the AI-suggested duty-swap task to keep
+real-time teacher support; dropped the plan to reuse an existing support-ticket
+repo; closed the same-owner rejoin trick after its attack script showed it
+worked.

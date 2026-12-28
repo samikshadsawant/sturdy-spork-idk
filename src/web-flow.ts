@@ -28,14 +28,51 @@ export interface WebFlowOptions {
   log: (message: string) => void;
   onReceive: (agentId: string, input: AgentInput) => void;
   onNetwork: (network: AgentNetwork) => void;
+  onStep?: (step: "check-in" | "schedule" | "support") => void;
   delay?: (milliseconds: number) => Promise<void>;
   chooseActivityId?: ActivityIdChooser;
+  onGeminiRequest?: (sent: {
+    stress: number;
+    freeMinutes: number;
+    activities: readonly Activity[];
+  }) => void;
 }
 
 export interface WebFlowResult {
   stopped: boolean;
   freeSlot?: CheckInResult["freeSlot"];
   activity?: Activity;
+}
+
+export interface SupportStepOptions {
+  network: AgentNetwork;
+  stress: number;
+  freeMinutes: number;
+  excludedActivityIds: readonly string[];
+  isStopped: (agentId?: string) => boolean;
+  log: (message: string) => void;
+}
+
+export async function runSupportStep(options: SupportStepOptions): Promise<SupportSelection> {
+  const checkStopped = (agentId?: string) => {
+    if (
+      options.isStopped("all") ||
+      (agentId !== undefined && options.isStopped(agentId))
+    ) {
+      throw new WebStopError("Support request stopped.");
+    }
+  };
+  checkStopped();
+  options.log("Asking support agents for an activity that has not been shown.");
+  const selection = await options.network.askSupport(
+    { stress: options.stress, freeMinutes: options.freeMinutes },
+    options.excludedActivityIds
+  );
+  checkStopped(selection.agentId);
+  options.log(
+    `Suggested activity: ${selection.activity.name} (${selection.activity.minutes} minutes).`
+  );
+  return selection;
 }
 
 export function makePrivacyReceipt(agentId: string, input: AgentInput): PrivacyReceipt {
@@ -66,11 +103,13 @@ export async function runWebFlow(options: WebFlowOptions): Promise<WebFlowResult
   }
 
   log("Step 2: asking the check-in agent for the next free slot.");
+  options.onStep?.("check-in");
   let agentCount = 0;
   const network = new AgentNetwork(options.timetable, options.currentTime, {
     log,
     onReceive: options.onReceive,
     chooseActivityId: options.chooseActivityId,
+    onGeminiRequest: options.onGeminiRequest,
     assertCanRun: assertCanContinue,
     beforeAgent: async (agentId, requestedBy) => {
       assertCanContinue(agentId, requestedBy);
@@ -96,14 +135,17 @@ export async function runWebFlow(options: WebFlowOptions): Promise<WebFlowResult
     `Step 3: next free slot is ${checkIn.freeSlot.start}-${checkIn.freeSlot.end} (${checkIn.freeSlot.minutes} minutes).`
   );
 
-  assertCanContinue("support-agent");
+  assertCanContinue();
+  options.onStep?.("support");
   log("Step 4: asking support agents for a fitting activity.");
-  const selection = (await network.askBySkill("support", {
+  const selection = await runSupportStep({
+    network,
     stress: options.stress,
-    freeMinutes: checkIn.freeSlot.minutes
-  })) as SupportSelection;
-  assertCanContinue(selection.agentId);
-  log(`Suggested activity: ${selection.activity.name} (${selection.activity.minutes} minutes).`);
+    freeMinutes: checkIn.freeSlot.minutes,
+    excludedActivityIds: [],
+    isStopped: options.isStopped,
+    log
+  });
   return { stopped: false, freeSlot: checkIn.freeSlot, activity: selection.activity };
 }
 

@@ -10,7 +10,10 @@ import type { ActivityIdChooser } from "../gemini.js";
 const identity = createAgentIdentity();
 export const publicKey = identity.publicKey;
 
-export function runSupport(input: AgentInput): Activity {
+export function runSupport(
+  input: AgentInput,
+  excludedActivityIds: readonly string[] = []
+): Activity {
   const stress = input.stress;
   const freeMinutes = input.freeMinutes;
   if (stress === undefined || freeMinutes === undefined) {
@@ -19,6 +22,7 @@ export function runSupport(input: AgentInput): Activity {
 
   const activity = activities
     .filter((item) =>
+      !excludedActivityIds.includes(item.id) &&
       item.minutes <= freeMinutes &&
       stress >= item.minStress &&
       stress <= item.maxStress
@@ -35,7 +39,13 @@ export function runSignedSupport(
   input: AgentInput,
   task: Pick<SignedBody<unknown>, "taskId" | "nonce">,
   chooseActivityId?: ActivityIdChooser,
-  log: (message: string) => void = () => {}
+  log: (message: string) => void = () => {},
+  excludedActivityIds: readonly string[] = [],
+  onGeminiRequest?: (sent: {
+    stress: number;
+    freeMinutes: number;
+    activities: readonly Activity[];
+  }) => void
 ): Promise<SignedReply<unknown>> {
   return (async () => {
     const stress = input.stress;
@@ -44,10 +54,20 @@ export function runSignedSupport(
       throw new Error("Support requires stress and free minutes.");
     }
 
+    const availableActivities = activities.filter(
+      (item) => !excludedActivityIds.includes(item.id)
+    );
     let activity: Activity | undefined;
     if (chooseActivityId) {
-      const id = await chooseActivityId(stress, freeMinutes, activities);
-      activity = id ? activities.find((approved) => approved.id === id) : undefined;
+      const id = await chooseActivityId(
+        stress,
+        freeMinutes,
+        availableActivities,
+        onGeminiRequest
+      );
+      activity = id
+        ? availableActivities.find((approved) => approved.id === id)
+        : undefined;
       if (activity) {
         log(`support-agent used Gemini activity id "${activity.id}".`);
       } else {
@@ -56,9 +76,12 @@ export function runSignedSupport(
     } else {
       log("support-agent used the rule-based choice (Gemini is not enabled).");
     }
+    if (!activity) {
+      activity = runSupport(input, excludedActivityIds);
+    }
     return identity.signReply({
       ...task,
-      payload: activity ?? runSupport(input)
+      payload: activity
     });
   })();
 }

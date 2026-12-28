@@ -64,7 +64,13 @@ local time unless an optional time override is supplied. Timetable edits are
 held in memory while the server runs. Logs and receipts are for the current
 request; scores are in memory for that request's network and reset on a new
 request.
-Gemini is used only if configured.
+The result shows the activity, its duration, and why it fits the selected
+stress level and free time. Confirming is on-screen only. “Suggest something
+else” runs another support step on the same network and excludes activities
+already shown. Stop controls apply to that step as well. Logs never include
+the note. The privacy receipt reports fields actually sent; when called,
+Gemini receives stress, free minutes, and the approved activity list.
+“Delete my data” clears the current request data without resetting its scores.
 
 ### Attack demonstrations
 
@@ -76,7 +82,7 @@ response, and relevant score changes.
 | `npm run attack:impersonate` | The impostor claims to be support. Its connected identity is used instead; impostor score goes **30 → 10**, while the real support agent passes checks and goes **30 → 35**. |
 | `npm run attack:reviews` | Three fake 5-star reviews are rejected. The bad agent's score remains **30 → 30**. |
 | `npm run attack:badwork` | The careless agent returns a 6-minute activity for a 5-minute slot. It is rejected and goes **30 → 10**; valid support goes **30 → 35**. |
-| `npm run attack:rejoin` | The blocked careless agent is penalized to **10**. A new ID under the same owner inherits **10** and stays blocked. A made-up new owner starts at **30** and receives the task, but its careless work is rejected and its score falls to **10**; valid support goes **30 → 35**. |
+| `npm run attack:rejoin` | The setup asks for an activity in **1 minute**, so no approved activity fits and no score changes in setup. The same-owner and made-up-owner agents each start at **30**; each is tried on the later 5-minute task, returns 6-minute work, and falls to **10**. Valid support then passes, **30 → 35**. This command does not demonstrate inheritance of an already-blocked score; a separate test checks that registration rule. |
 
 ## Current limits
 

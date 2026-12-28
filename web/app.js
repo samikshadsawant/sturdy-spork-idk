@@ -7,7 +7,27 @@ const receiptElement = document.querySelector("#receipt");
 const timetableForm = document.querySelector("#timetable-form");
 const busySlotsElement = document.querySelector("#busy-slots");
 const scheduleMessage = document.querySelector("#schedule-message");
+const activityDetails = document.querySelector("#activity-details");
+const activityName = document.querySelector("#activity-name");
+const activityTime = document.querySelector("#activity-time");
+const activityWhy = document.querySelector("#activity-why");
+const confirmActivity = document.querySelector("#confirm-activity");
+const suggestAnother = document.querySelector("#suggest-another");
+const activeStep = document.querySelector("#active-step");
+const activityFeedback = document.querySelector("#activity-feedback");
 let timetableLoaded = false;
+let confirmedActivityId = null;
+let displayedActivityId = null;
+const previousScores = new Map();
+
+function updateStressChoice(value) {
+  document.querySelector("#stress").value = value;
+  for (const button of document.querySelectorAll("[data-stress]")) {
+    const selected = button.dataset.stress === value;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  }
+}
 
 async function post(path, body = {}) {
   const response = await fetch(path, {
@@ -35,12 +55,33 @@ function renderAgents(agents) {
   for (const agent of agents) {
     const card = document.createElement("article");
     card.className = "agent";
+    const previousScore = previousScores.get(agent.id);
+    if (previousScore !== undefined && agent.score < previousScore) {
+      card.classList.add("score-dropped");
+      setTimeout(() => card.classList.remove("score-dropped"), 1200);
+    }
+    previousScores.set(agent.id, agent.score);
     addText(card, "h3", agent.id);
     addText(card, "p", `Skill: ${agent.skill}`);
     addText(card, "p", `Owner: ${agent.owner}`);
     addText(card, "p", `Allowed fields: ${agent.allowedFields.join(", ")}`);
-    addText(card, "p", `Score: ${agent.score}`);
-    addText(card, "span", agent.status, `status ${agent.status}`);
+    const scoreClass = agent.score < 20
+      ? "score-red"
+      : agent.score < 30
+        ? "score-amber"
+        : "score-green";
+    const scoreLabel = agent.score < 20
+      ? "Blocked score"
+      : agent.score < 30
+        ? "Needs care"
+        : "Healthy score";
+    addText(card, "span", `Score ${agent.score} · ${scoreLabel}`, `score-badge ${scoreClass}`);
+    const statusText = agent.status === "blocked"
+      ? "Blocked"
+      : agent.status === "stopped"
+        ? "Stopped"
+        : "Active";
+    addText(card, "span", statusText, `status ${agent.status}`);
     const stop = addText(card, "button", `Stop ${agent.id}`);
     stop.type = "button";
     stop.addEventListener("click", async () => {
@@ -54,6 +95,10 @@ function renderAgents(agents) {
   }
 }
 
+for (const button of document.querySelectorAll("[data-stress]")) {
+  button.addEventListener("click", () => updateStressChoice(button.dataset.stress));
+}
+
 function renderList(element, items, renderItem) {
   element.replaceChildren();
   for (const item of items) {
@@ -61,6 +106,40 @@ function renderList(element, items, renderItem) {
     row.textContent = renderItem(item);
     element.append(row);
   }
+}
+
+function formatLog(message) {
+  if (message.startsWith("Network -> ")) return null;
+  const supportChoice = /^Support choice: (.+?) \(score (\d+); (.+)\)\.$/.exec(message);
+  if (supportChoice) {
+    const reason = supportChoice[3].includes("registered first")
+      ? "score tied for highest and it was registered first"
+      : "it had the highest remaining score";
+    return `Chose ${supportChoice[1]}: ${reason} (${supportChoice[2]}).`;
+  }
+  const agentChoice = /^Agent choice: (.+?) \(registered for requested skill "(.+?)"\)\.$/.exec(message);
+  if (agentChoice) return `Chose ${agentChoice[1]} for the ${agentChoice[2]} step.`;
+  const rejected = /^(.+?) rejected: (.+) Score (\d+) -> (-?\d+)(; blocked \(below 20\))?\.$/.exec(message);
+  if (rejected) {
+    return `${rejected[1]} was rejected: ${rejected[2]} Score ${rejected[3]} to ${rejected[4]}${rejected[5] ? ", now blocked" : ""}.`;
+  }
+  const accepted = /^(.+?) accepted: checks passed; score (\d+) -> (\d+)\.$/.exec(message);
+  if (accepted) return `${accepted[1]} passed the activity checks. Score ${accepted[2]} to ${accepted[3]}.`;
+  if (message.startsWith("Step 1:")) return "Checking the note for danger words.";
+  if (message.startsWith("Step 2:")) return "Check-in is looking for the next free time.";
+  if (message.startsWith("Step 4:")) return "Support is looking for a fitting activity.";
+  return message;
+}
+
+function renderLogs(items) {
+  logsElement.replaceChildren();
+  const visible = items.map(formatLog).filter(Boolean);
+  visible.forEach((line, index) => {
+    const row = document.createElement("li");
+    row.textContent = line;
+    if (index === visible.length - 1) row.classList.add("newest");
+    logsElement.append(row);
+  });
 }
 
 function addBusySlotRow(slot = { start: "", end: "" }) {
@@ -102,22 +181,48 @@ async function refresh() {
     const response = await fetch("/api/state");
     const state = await response.json();
     renderAgents(state.agents);
-    renderList(logsElement, state.logs, (entry) => entry);
+    renderLogs(state.logs);
     renderList(
       receiptElement,
       state.receipt,
       (entry) =>
         `${entry.agentId}: saw ${entry.seen.join(", ") || "no fields"}; did not see ${entry.notSeen.join(", ") || "no other fields"}`
     );
-    if (state.result) {
-      message.textContent = `Next free time: ${state.result.freeSlot}. Activity: ${state.result.activity}.`;
+    activeStep.textContent = state.status === "running" && state.activeStep
+      ? `Active step: ${state.activeStep}.`
+      : "";
+    const result = state.result;
+    activityDetails.hidden = !result;
+    if (result) {
+      activityName.textContent = result.activityName;
+      activityTime.textContent = `Next free time: ${result.freeSlot}.`;
+      activityWhy.textContent =
+        `Your stress level is ${result.stress} of 5. You have ${result.freeMinutes} free minutes; this activity takes ${result.activityMinutes} minutes.`;
+      if (displayedActivityId !== result.activityId) {
+        displayedActivityId = result.activityId;
+        confirmedActivityId = null;
+      }
+      const canChoose = state.status === "completed";
+      confirmActivity.disabled = !canChoose || confirmedActivityId === result.activityId;
+      suggestAnother.disabled = !canChoose;
+      confirmActivity.textContent =
+        confirmedActivityId === result.activityId ? "Confirmed" : "Yes, I'll try it";
+      message.textContent = "";
     } else if (state.status === "running") {
-      message.textContent = "Working… You can stop an agent or stop all.";
+      message.textContent = "Working…";
     } else if (state.status === "safety-stopped") {
       message.textContent = "The safety check stopped this request.";
     } else if (state.status === "error") {
       message.textContent = state.error || "Request could not be completed.";
+    } else if (state.status === "stopped") {
+      message.textContent = "The request was stopped.";
+    } else {
+      message.textContent = "Your suggested activity and free time will appear here.";
     }
+    activityFeedback.textContent = state.notice ||
+      (confirmedActivityId === result?.activityId
+        ? "Confirmed on screen only. Nothing was sent to an agent."
+        : "");
   } catch {
     message.textContent = "Could not load the current page state.";
   }
@@ -135,6 +240,26 @@ form.addEventListener("submit", async (event) => {
     await refresh();
   } catch (error) {
     message.textContent = error.message;
+  }
+});
+
+confirmActivity.addEventListener("click", () => {
+  if (!displayedActivityId || confirmedActivityId === displayedActivityId) return;
+  confirmedActivityId = displayedActivityId;
+  confirmActivity.disabled = true;
+  confirmActivity.textContent = "Confirmed";
+  activityFeedback.textContent = "Confirmed on screen only. Nothing was sent to an agent.";
+});
+
+suggestAnother.addEventListener("click", async () => {
+  suggestAnother.disabled = true;
+  activityFeedback.textContent = "Asking support for another activity…";
+  try {
+    await post("/api/suggest");
+    await refresh();
+  } catch (error) {
+    activityFeedback.textContent = error.message;
+    suggestAnother.disabled = false;
   }
 });
 
